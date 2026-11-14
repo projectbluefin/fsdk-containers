@@ -374,6 +374,20 @@ images are reused without re-pushing, independent of runner compressor changes.
    For host-network deployments, `PRINTER_APP_LISTEN_HOSTNAME=localhost` binds
    the listener to loopback without weakening PAPPL's checks.
 
+   For daily active-installation reporting, invoke
+   `printer_app_start_countme "$state" "$app"` immediately before supervision;
+   the shared cleanup stops it without making reporting a fatal child. Persist
+   the app's `/var/lib/` state across restarts: `.countme_day` tracks UTC
+   reporting days, while `.countme.lock` must retain its inode. This counts
+   reporting app installations, never hosts, printers or jobs. Python and CA
+   runtime dependencies belong to `printing/runtime-stack.bst` (the element
+   that depends on `printing/entrypoint-common.bst`), not individual
+   consumers, including otherwise Python-free Gutenprint. Reporting is
+   opt-out: a `.countme_disabled` marker in the state directory suppresses it
+   entirely (see https://docs.projectbluefin.io/analytics). Validate offline
+   with `python3 -m unittest discover -s tests -p 'test_printing_runtime_layer_countme.py'`;
+   never send valid production test pings or add telemetry PIDs to `wait -n`.
+
 The shared slim gate unconditionally requires
 `usr/libexec/printer-app/entrypoint-common.sh`, including in images without
 Python. Keep it in the synthetic layer keep-list in `tests/test_slim_printing.py`
