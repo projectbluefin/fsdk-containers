@@ -43,12 +43,13 @@ Each image is composed from raw FSDK `components/*` (never `platform.bst`),
 then chiseled with a BuildStream `compose` element that drops every non-runtime
 split-rule domain, and finally run through the **SLIM recipe** in the OCI script
 step. The slim recipe removes the large runtime-domain bloat that has no FSDK
-domain to exclude it: shell binaries, `terminfo`, gcc sanitizer/fortran runtimes,
+domain to exclude it: shell binaries, gcc sanitizer/fortran runtimes,
 the `gconv` charset long-tail, the glibc `locale-archive`, and leaked build tools.
 
 It deliberately **keeps** the cheap crash-preventers — `tzdata`, a common charset
 set, CA certificates — so `datetime`/TLS work out of the box without the wheel
-gymnastics other distroless suites push onto you.
+gymnastics other distroless suites push onto you. It also keeps the `terminfo`
+database.
 
 Pipeline: `stack` (deps) -> `compose` (chisel) -> `script` (slim + oci-builder).
 See [docs/skills/slim-an-image/SKILL.md](docs/skills/slim-an-image/SKILL.md) for the recipe.
@@ -61,7 +62,7 @@ workflow (called from `build.yml` — see docs/skills/ci-tooling/SKILL.md), so t
 certificate identity below names that file, not `build.yml`. Verify a
 main-branch build with:
 
-    cosign verify ghcr.io/projectbluefin/base:25.08 \
+    cosign verify ghcr.io/projectbluefin/base:26.08 \
       --certificate-identity "https://github.com/projectbluefin/fsdk-containers/.github/workflows/oci-images.yml@refs/heads/main" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
@@ -71,7 +72,7 @@ corresponding branch ref in the certificate identity.)
 GitHub also publishes a registry-backed build provenance attestation for each
 image. Verify it with the GitHub CLI:
 
-    gh attestation verify oci://ghcr.io/projectbluefin/base:25.08 \
+    gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
       -R projectbluefin/fsdk-containers
 
 For reproducible audits, replace the tag with the exact manifest digest.
