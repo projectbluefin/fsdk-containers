@@ -60,7 +60,7 @@ printer_app_validate() {
     printer_app_args+=(-o "system-name='$system_name ($instance)'")
   fi
   if ((${#requested[@]} == 0)); then
-    printf 'NOTICE: web administration is reachable by every client that can reach the IPP port; set PRINTER_APP_SERVER_OPTIONS=no-web-interface to disable it\n' >&2
+    printf 'NOTICE: web administration is available only from the host itself; set PRINTER_APP_SERVER_OPTIONS=no-web-interface to disable it\n' >&2
   fi
 }
 
