@@ -46,7 +46,10 @@ exit 78. There is no host-dependent group lookup while PAM is disabled.
 `PRINTER_APP_INSTANCE` is ASCII-normalised, trimmed and capped at 24 characters;
 an empty result exits 64. Unset leaves the built-in system name unchanged.
 The caller supplies its built-in `SYSTEM_NAME`, which prefixes the instance ID.
-When web administration remains open, validation prints a notice on stderr.
+When web administration remains open, validation prints a notice on stderr
+saying that it is available only from the host itself; PAPPL 1.4 keeps the
+administration and log pages off the network, while IPP printing and DNS-SD stay
+reachable.
 
 ## Persistent state and packaged defaults
 

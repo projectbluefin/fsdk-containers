@@ -81,6 +81,10 @@ class EntrypointTests(unittest.TestCase):
         result = self.validate(PRINTER_APP_INSTANCE="a" * 40)
         self.assertIn("(" + "a" * 24 + ")", result.stdout)
         self.assertIn("NOTICE", result.stderr)
+        # PAPPL 1.4 serves administration and log pages on loopback only, so the
+        # notice must not claim the web interface is reachable from the network.
+        self.assertIn("available only from the host itself", result.stderr)
+        self.assertNotIn("reachable by every client", result.stderr)
         result = self.run_shell('PORT=9100 printer_app_validate Example; '
                                 'printer_app_validate Example; '
                                 'test "${#printer_app_args[@]}" = 0')
