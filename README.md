@@ -75,13 +75,16 @@ the first tag it publishes — the rolling minor-line tag. A point-release tag
 created by the same build therefore has no signature: for example, `cosign
 verify` on `:26.08.0` through `:26.08.4` and `:26.08rc.1` reports `no
 signatures found`. Older point-release tags published before the per-tag index
-annotation landed on 2026-08-20, such as `:25.08.13` through `:25.08.15`, share
-the rolling tag's signed digest and do verify. Check before you deploy: if the
-exact tag you want fails verification, use the rolling tag or a digest that
-verifies, or treat the image as unverified.
+annotation landed on 2026-08-20, such as `:25.08.13` through `:25.08.15`, are
+signed, but by `build.yml`: use
+`https://github.com/projectbluefin/fsdk-containers/.github/workflows/build.yml@refs/heads/main`
+as the certificate identity for those. Check before you deploy: if the exact
+tag you want fails verification, use the rolling tag or a digest that verifies,
+or treat the image as unverified.
 
 GitHub also publishes a registry-backed build provenance attestation for the
-same signed digest. Verify it with the GitHub CLI:
+same signed digest on builds from `:25.08.15` on (`:25.08.13` and `:25.08.14`
+are signed but have none). Verify it with the GitHub CLI:
 
     gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
       -R projectbluefin/fsdk-containers
@@ -110,7 +113,8 @@ There is deliberately **no `:latest`**. A rolling alias lets a consumer deploy
 an unpinned image and have it change underneath them without any signal; the
 minor line is the most permissive tag we publish, so every consumer has to
 state how much drift it accepts. Pin the point release, or a digest, when even
-that is too much.
+that is too much -- and check that it is signed first (see
+[Verify signatures](#verify-signatures)).
 
 Every image self-declares its base via `io.projectbluefin.fsdk.version` and
 `io.projectbluefin.fsdk.ref` labels.
