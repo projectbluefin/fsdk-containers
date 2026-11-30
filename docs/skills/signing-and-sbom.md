@@ -139,9 +139,14 @@ permissions:
 ```
 
 ### 3. Signing the Manifest List (Index) Digest (Blocking Gotcha)
-Always resolve and sign the manifest list/index digest, not just the mutable tag. Tag signing is vulnerable to TOCTOU race conditions. Resolve the canonical digest using `skopeo inspect`:
+Always sign the manifest list/index digest, never the mutable tag. Push the
+index by digest, then sign it, attach and sign the SBOM, and attest it before
+adding the tag with `oras tag`. Do not resolve the digest from the tag: before
+tagging, it is missing or still names the previous index.
 ```bash
-DIGEST=$(skopeo inspect --creds "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" "docker://${REPO}:${t}" | jq -r '.Digest')
+docker buildx imagetools create --dry-run -t "${REPO}:${t}" "${ANNOTATION_ARGS[@]}" "${SOURCES[@]}" > index.json
+DIGEST="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+oras manifest push --media-type application/vnd.oci.image.index.v1+json "${REPO}@${DIGEST}" index.json
 cosign sign -y "${REPO}@${DIGEST}"
 ```
 

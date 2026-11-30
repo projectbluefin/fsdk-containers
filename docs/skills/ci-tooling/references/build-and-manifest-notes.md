@@ -31,10 +31,14 @@ instead harvests the labels from the published per-arch image config
 (`skopeo inspect --config`) and assembles the annotated index with:
 
 ```bash
-docker buildx imagetools create -t "${REPO}:${TAG}" \
+# Copy both children by digest into ${REPO} before assembling the index.
+docker buildx imagetools create --dry-run -t "${REPO}:${TAG}" \
   --annotation "index:org.opencontainers.image.description=..." \
-  "${REPO}-x86_64:${TAG}" "${REPO}-aarch64:${TAG}"
+  "${REPO}@${X86_64_DIGEST}" "${REPO}@${AARCH64_DIGEST}" > index.json
 ```
+
+Push the index by its computed digest, sign it, attach and sign its SBOM, and
+attest it before adding the tag with `oras tag`.
 
 `docker buildx imagetools create` needs no builder instance and reuses the
 GHCR credentials the job already writes to `~/.docker/config.json` via

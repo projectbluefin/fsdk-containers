@@ -159,21 +159,31 @@ jobs:
           set -euo pipefail
           REPO="${BUILD_IMAGE_REGISTRY}/${IMAGE}"
 
+          # Use the freshly built rolling staging image for both output tags.
+          # Point staging images are immutable and may be left by an earlier
+          # failed run, whose contents would not match this run's SBOM.
+          mapfile -t TAGS < <(just tags)
+          if (( ${#TAGS[@]} == 0 || ${#TAGS[@]} > 2 )); then
+            echo "ERROR: Expected one or two tags, got ${#TAGS[@]}" >&2
+            exit 1
+          fi
+          STAGING_TAG="${TAGS[0]}"
+          POINT_TAG="${TAGS[${#TAGS[@]}-1]}"
+
           # Check which per-architecture images were successfully built and published
-          POINT_TAG="$(just tags | tail -1)"
           AVAIL_ARCHS=()
           for arch in x86_64 aarch64; do
-            if RETRY_DELAYS="10 20 40" scripts/retry-backoff.sh skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${POINT_TAG}" >/dev/null 2>&1; then
+            if RETRY_DELAYS="10 20 40" scripts/retry-backoff.sh skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${STAGING_TAG}" >/dev/null 2>&1; then
               AVAIL_ARCHS+=("${arch}")
             fi
           done
 
           if [ ${#AVAIL_ARCHS[@]} -ne 2 ]; then
-            echo "ERROR: Expected x86_64 and aarch64 staging images for ${REPO}:${POINT_TAG}; found: ${AVAIL_ARCHS[*]:-none}" >&2
+            echo "ERROR: Expected x86_64 and aarch64 staging images for ${REPO}:${STAGING_TAG}; found: ${AVAIL_ARCHS[*]:-none}" >&2
             exit 1
           fi
 
-          echo "==> Found per-architecture images for ${IMAGE} at ${POINT_TAG}: ${AVAIL_ARCHS[*]}"
+          echo "==> Found per-architecture images for ${IMAGE} at ${STAGING_TAG}: ${AVAIL_ARCHS[*]}"
 
           # Harvest the OCI + ArtifactHub labels baked into the per-arch image
           # config (elements/oci/*.bst + `just export`). GHCR renders the
@@ -185,22 +195,16 @@ jobs:
           # assembled with `docker buildx imagetools create --annotation
           # index:...` instead (docker CLI reuses the GHCR credentials the
           # login step wrote to ~/.docker/config.json).
-          INDEX_LABELS="$(skopeo inspect --no-tags --config --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-x86_64:${POINT_TAG}" \
+          INDEX_LABELS="$(skopeo inspect --no-tags --config --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-x86_64:${STAGING_TAG}" \
             | jq -r '.config.Labels // {} | to_entries[]
                      | select(.key | startswith("org.opencontainers.image.") or startswith("io.artifacthub.package."))
                      | "\(.key)=\(.value)"')"
           if ! grep -q '^org\.opencontainers\.image\.description=.' <<< "${INDEX_LABELS}"; then
-            echo "ERROR: ${REPO}-x86_64:${POINT_TAG} has no org.opencontainers.image.description label to promote to the index" >&2
+            echo "ERROR: ${REPO}-x86_64:${STAGING_TAG} has no org.opencontainers.image.description label to promote to the index" >&2
             exit 1
           fi
 
-          # `just tags` emits at most the rolling and immutable point tags.
           # Each tag has its own index digest because ref.name differs.
-          mapfile -t TAGS < <(just tags)
-          if (( ${#TAGS[@]} == 0 || ${#TAGS[@]} > 2 )); then
-            echo "ERROR: Expected one or two tags, got ${#TAGS[@]}" >&2
-            exit 1
-          fi
           PUBLISHED=0
           SBOM_FILE="${IMAGE}.spdx.json"
           test -f "${SBOM_FILE}"
@@ -211,7 +215,7 @@ jobs:
             fi
             SOURCES=()
             for arch in "${AVAIL_ARCHS[@]}"; do
-              CHILD="sha256:$(skopeo inspect --raw --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${t}" | sha256sum | cut -d' ' -f1)"
+              CHILD="sha256:$(skopeo inspect --raw --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${STAGING_TAG}" | sha256sum | cut -d' ' -f1)"
               skopeo copy --preserve-digests --src-creds "${ACTOR}:${GH_TOKEN}" --dest-creds "${ACTOR}:${GH_TOKEN}" \
                 "docker://${REPO}-${arch}@${CHILD}" "docker://${REPO}@${CHILD}"
               SOURCES+=("${REPO}@${CHILD}")

@@ -24,7 +24,8 @@ class PublishSigningTests(unittest.TestCase):
 echo "skopeo $*" >> "$LOG"
 ref="${!#}"
 if [[ "$*" == *--config* ]]; then
-  echo '{"config":{"Labels":{"org.opencontainers.image.description":"test"}}}'
+  if [[ "$ref" == *:26.08.4 ]]; then revision=old; else revision=current; fi
+  printf '{"config":{"Labels":{"org.opencontainers.image.description":"test","org.opencontainers.image.revision":"%s"}}}\\n' "$revision"
 elif [[ "$*" == *--raw* ]]; then
   echo "$ref"
 elif [[ "$*" == *--no-tags* && "$ref" == docker://ghcr.io/example/base:26.08.4 ]]; then
@@ -138,6 +139,23 @@ fi''',
                 success, _ = self.publish()
                 self.assertTrue(success)
                 self.assertTrue(self.point.exists())
+
+    def test_retry_uses_current_staging_children_and_labels_for_point_index(self):
+        success, _ = self.publish('attest-2')
+        self.assertFalse(success)
+        self.log.write_text('')
+        success, outputs = self.publish()
+        self.assertTrue(success)
+        self.assertEqual(outputs['second_tag'], '26.08.4')
+        log = self.log.read_text()
+        for arch in ('x86_64', 'aarch64'):
+            self.assertEqual(log.count(f'--raw --creds test:test docker://ghcr.io/example/base-{arch}:26.08\n'), 2)
+            self.assertNotIn(f'--raw --creds test:test docker://ghcr.io/example/base-{arch}:26.08.4\n', log)
+        indexes = [line for line in log.splitlines() if line.startswith('docker ')]
+        self.assertEqual(len(indexes), 2)
+        for index in indexes:
+            self.assertIn('index:org.opencontainers.image.revision=current', index)
+            self.assertNotIn('index:org.opencontainers.image.revision=old', index)
 
     def test_existing_immutable_point_is_not_republished(self):
         self.point.touch()
