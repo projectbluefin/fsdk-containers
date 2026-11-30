@@ -69,18 +69,27 @@ main-branch build with:
 (Builds triggered from other refs, e.g. dispatch test builds, are signed with the
 corresponding branch ref in the certificate identity.)
 
-**Exact-version tags do not always carry a signature of their own.** Every
-published tag gets its own manifest-list digest, but a build signs the digest of
-the first tag it publishes — the rolling minor-line tag. A point-release tag
-created by the same build therefore has no signature: for example, `cosign
-verify` on `:26.08.0` through `:26.08.4` and `:26.08rc.1` reports `no
-signatures found`. Older point-release tags published before the per-tag index
-annotation landed on 2026-08-20, such as `:25.08.13` through `:25.08.15`, are
-signed, but by `build.yml`: use
-`https://github.com/projectbluefin/fsdk-containers/.github/workflows/build.yml@refs/heads/main`
-as the certificate identity for those. Check before you deploy: if the exact
-tag you want fails verification, use the rolling tag or a digest that verifies,
-or treat the image as unverified.
+**Exact-version tags do not always carry a signature of their own.** Since the
+per-tag index annotation landed on 2026-08-20 (#166), every published tag gets
+its own manifest-list digest, but a build signs only the digest of the first tag
+it publishes — the rolling minor-line tag. A point-release tag created by the
+same build therefore has no signature: for example, `cosign verify` on
+`:26.08.0` through `:26.08.4` and `:26.08rc.1` reports `no signatures found`.
+Point-release tags published before 2026-08-20 shared one index digest and do
+verify, but the certificate identity is whichever workflow signed at
+publication time: `build.yml` before signing moved into `oci-images.yml` on
+2026-08-01 (#32), and `oci-images.yml` after. `:25.08.13` and `:25.08.14`
+therefore verify under the `build.yml` identity, as does `:25.08.15` for every
+other image that published it; `lab-runner`'s `:25.08.15` was published on
+2026-08-04 and verifies under the `oci-images.yml` identity. To check a
+pre-2026-08-20 point release under `build.yml`:
+
+    cosign verify ghcr.io/projectbluefin/base:25.08.14 \
+      --certificate-identity "https://github.com/projectbluefin/fsdk-containers/.github/workflows/build.yml@refs/heads/main" \
+      --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+Check before you deploy: if the exact tag you want fails verification, use the
+rolling tag or a digest that verifies, or treat the image as unverified.
 
 GitHub also publishes a registry-backed build provenance attestation for the
 same signed digest on builds from `:25.08.15` on (`:25.08.13` and `:25.08.14`

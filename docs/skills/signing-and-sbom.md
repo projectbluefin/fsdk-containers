@@ -145,9 +145,14 @@ and signs (and attests) that one digest. Since the per-tag `ref.name` index
 annotation landed (2026-08-20, #166), each tag has its own index digest, so an
 exact point-release tag published by the same build has no signature:
 `cosign verify ghcr.io/projectbluefin/base:26.08.4` fails while `:26.08`
-verifies. Tags published before that annotation (`:25.08.13`–`:25.08.15`) do
-verify, but with the `build.yml` certificate identity rather than
-`oci-images.yml`. The README and SECURITY.md state this for consumers;
+verifies. Tags published before that annotation (`:25.08.13`–`:25.08.15`)
+shared the signed index digest and do verify, but the certificate identity is
+whichever workflow signed at publication time: `build.yml` before signing moved
+into `oci-images.yml` on 2026-08-01 (#32), and `oci-images.yml` after. So
+`:25.08.13` and `:25.08.14` verify with the `build.yml` identity, as does
+`:25.08.15` for every other image that published it; `lab-runner`'s
+`:25.08.15` was published on 2026-08-04 and verifies with the
+`oci-images.yml` identity. The README and SECURITY.md state this for consumers;
 if exact-version tags must verify, sign and attest each published tag's digest,
 not only `FIRST_TAG`.
 
