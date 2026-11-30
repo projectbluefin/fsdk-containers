@@ -211,7 +211,10 @@ jobs:
             fi
             SOURCES=()
             for arch in "${AVAIL_ARCHS[@]}"; do
-              SOURCES+=("${REPO}-${arch}:${t}")
+              CHILD="sha256:$(skopeo inspect --raw --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${t}" | sha256sum | cut -d' ' -f1)"
+              skopeo copy --preserve-digests --src-creds "${ACTOR}:${GH_TOKEN}" --dest-creds "${ACTOR}:${GH_TOKEN}" \
+                "docker://${REPO}-${arch}@${CHILD}" "docker://${REPO}@${CHILD}"
+              SOURCES+=("${REPO}@${CHILD}")
             done
 
             # Promote every harvested label to an index annotation, plus
@@ -222,20 +225,18 @@ jobs:
               ANNOTATION_ARGS+=(--annotation "index:${kv}")
             done <<< "${INDEX_LABELS}"
 
-            docker buildx imagetools create -t "${REPO}:${t}" "${ANNOTATION_ARGS[@]}" "${SOURCES[@]}"
-            echo "==> published ${REPO}:${t} (${AVAIL_ARCHS[*]})"
-
-            DIGEST=$(skopeo inspect --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}:${t}" | jq -r '.Digest')
-            if [[ -z "${DIGEST}" || "${DIGEST}" == "null" ]]; then
-              echo "ERROR: Failed to resolve digest for ${REPO}:${t}" >&2
-              exit 1
-            fi
+            # Publish the exact annotated index by digest first. Tags are added
+            # only after signing, SBOM attachment and GitHub attestation succeed.
+            docker buildx imagetools create --dry-run -t "${REPO}:${t}" "${ANNOTATION_ARGS[@]}" "${SOURCES[@]}" > index.json
+            DIGEST="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+            oras manifest push --media-type application/vnd.oci.image.index.v1+json "${REPO}@${DIGEST}" index.json
             PUBLISHED=$((PUBLISHED + 1))
             if (( PUBLISHED == 1 )); then
               echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
               echo "tag=${t}" >> "$GITHUB_OUTPUT"
             else
               echo "second_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+              echo "second_tag=${t}" >> "$GITHUB_OUTPUT"
             fi
             cosign sign -y "${REPO}@${DIGEST}"
             echo "==> Attaching SBOM ${SBOM_FILE} to ${REPO}@${DIGEST}..."
@@ -273,6 +274,31 @@ jobs:
           subject-name: ${{ env.BUILD_IMAGE_REGISTRY }}/${{ inputs.image }}
           subject-digest: ${{ steps.resolve-digest.outputs.second_digest }}
           push-to-registry: true
+
+      - name: Tag signed and attested indexes
+        if: steps.resolve-digest.outputs.digest != ''
+        env:
+          REPO: ${{ env.BUILD_IMAGE_REGISTRY }}/${{ inputs.image }}
+          DIGEST: ${{ steps.resolve-digest.outputs.digest }}
+          TAG: ${{ steps.resolve-digest.outputs.tag }}
+          SECOND_DIGEST: ${{ steps.resolve-digest.outputs.second_digest }}
+          SECOND_TAG: ${{ steps.resolve-digest.outputs.second_tag }}
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A single-tag release is itself the immutable point release.
+          POINT_TAG="$(just tags | tail -1)"
+          for pair in "${TAG}|${DIGEST}" "${SECOND_TAG}|${SECOND_DIGEST}"; do
+            t="${pair%%|*}"
+            digest="${pair#*|}"
+            [[ -n "${t}" ]] || continue
+            if [[ "${t}" == "${POINT_TAG}" ]] && skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}:${t}" >/dev/null 2>&1; then
+              echo "==> skipping ${REPO}:${t} (point-release tag already published, immutable)"
+              continue
+            fi
+            oras tag "${REPO}@${digest}" "${t}"
+          done
 
       # Artifact Hub does not discover OCI repositories automatically. Register
       # each image after its manifest is published, then push the repository ID
