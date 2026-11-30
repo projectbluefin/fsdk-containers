@@ -46,6 +46,12 @@ The pipeline consists of three phases:
 4. **ORAS Attachment:** Binds the SPDX SBOM to the published OCI multi-arch manifest list as a referrer.
 5. **Referrer Signing:** Signs the attached SBOM OCI artifact, ensuring the entire graph (image + metadata) is cryptographically bound and verifiable.
 
+Each published tag has a distinct index digest because its `ref.name`
+annotation names that tag. Sign and attach a signed SBOM and a separate
+registry attestation to each newly published digest. Already-published point
+tags remain immutable and are not retroactively signed. The scheduled scan
+defaults to the rolling first tag, not the last (point-release) tag.
+
 ---
 
 ## Local Verification Runbook
@@ -199,12 +205,12 @@ See jq's [update assignment](https://jqlang.org/manual/v1.7/#update-assignment)
 and [alternative operator](https://jqlang.org/manual/v1.7/#alternative-operator)
 for the nested update and null fallback semantics.
 
-The same scan matrix includes the published Ghostscript, Gutenprint and HPLIP
-printer apps under `ghcr.io/projectbluefin`, independently of `oci_images`.
+The same scan matrix includes the published Ghostscript, Gutenprint, HPLIP and
+PS printer apps under `ghcr.io/projectbluefin`, independently of `oci_images`.
 These consumers always scan `:stable`, the tag they publish, including on manual runs with an FSDK
 tag override. Their SBOM signatures must match each consumer's exact
 `registry-actions.yml@refs/heads/main` identity; the FSDK workflow identity
-remains unchanged for catalog images. Add `ps-printer-app` only after it publishes.
+remains unchanged for catalog images.
 All entries share the Monday schedule, medium cutoff, report-only Grype policy,
 and existing warning/skip behavior for unpublished images or missing SBOMs.
 
@@ -218,13 +224,13 @@ Consumer signature verification uses Cosign's [certificate identity check](https
   `gh attestation verify oci://IMAGE:TAG -R projectbluefin/fsdk-containers
   --signer-repo projectbluefin/fsdk-containers`. A bare `-R` fails.
 - **`push-to-registry: true` takes a single subject.** `actions/attest`
-  requires one fully-qualified digest subject, and GHA has no step-level loop,
-  so a job handling N images cannot push N registry attestations. The
+  requires one fully-qualified digest subject, and GHA has no step-level loop.
+  The OCI image job has one attestation step per possible tag (at most two);
+  both push their own registry referrer. For other jobs handling N images, the
   multi-subject escape hatch is `subject-checksums` with
   `push-to-registry: false` — verification still works (`gh attestation
   verify` fetches via the GitHub API by default); only the
-  registry-referrer/`--bundle-from-oci` path is lost. The SPDX SBOM referrer
-  has no such limit: plain `oras attach` + `cosign sign` loops in shell.
+  registry-referrer/`--bundle-from-oci` path is lost.
 - **The VM guest disk has no registry**, so it uses `actions/attest` with
   `subject-path` (glob over `.raw`/`.qcow2`/`.raw.zst`/`.qcow2.zst`) and `push-to-registry: false`,
   plus a second call with `sbom-path` for the SPDX file — per arch, matching
