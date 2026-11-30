@@ -104,7 +104,7 @@ jobs:
     needs: build
     # repository_dispatch is verification-only for an unmerged FSDK bump;
     # never publish branch content to production tags.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !cancelled()
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.build.result == 'success' && !cancelled()
     runs-on: ubuntu-26.04
     permissions:
       contents: read
