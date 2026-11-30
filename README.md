@@ -56,7 +56,7 @@ See [docs/skills/slim-an-image/SKILL.md](docs/skills/slim-an-image/SKILL.md) for
 
 ## Verify signatures
 
-All published multi-arch images are keyless-signed with [cosign](https://docs.sigstore.dev/)
+Images published from `main` are keyless-signed with [cosign](https://docs.sigstore.dev/)
 and ship an attached SPDX SBOM. Signing happens in the `oci-images.yml` reusable
 workflow (called from `build.yml` — see docs/skills/ci-tooling/SKILL.md), so the
 certificate identity below names that file, not `build.yml`. Verify a
@@ -69,8 +69,19 @@ main-branch build with:
 (Builds triggered from other refs, e.g. dispatch test builds, are signed with the
 corresponding branch ref in the certificate identity.)
 
-GitHub also publishes a registry-backed build provenance attestation for each
-image. Verify it with the GitHub CLI:
+**Exact-version tags do not always carry a signature of their own.** Every
+published tag gets its own manifest-list digest, but a build signs the digest of
+the first tag it publishes — the rolling minor-line tag. A point-release tag
+created by the same build therefore has no signature: for example, `cosign
+verify` on `:26.08.0` through `:26.08.4` and `:26.08rc.1` reports `no
+signatures found`. Older point-release tags published before the per-tag index
+annotation landed on 2026-08-20, such as `:25.08.13` through `:25.08.15`, share
+the rolling tag's signed digest and do verify. Check before you deploy: if the
+exact tag you want fails verification, use the rolling tag or a digest that
+verifies, or treat the image as unverified.
+
+GitHub also publishes a registry-backed build provenance attestation for the
+same signed digest. Verify it with the GitHub CLI:
 
     gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
       -R projectbluefin/fsdk-containers
