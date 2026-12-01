@@ -24,5 +24,7 @@ next FSDK point release.
 
 ## Verification
 
-All published images are keyless-signed with cosign and carry an attached SPDX
-SBOM — see the "Verify signatures" section of the README.
+The rolling minor-line tag (e.g. `:26.08`) is keyless-signed with cosign and
+carries an attached SPDX SBOM. Exact-version tags are not guaranteed to have a
+signature of their own — check one with `cosign verify` before pinning it, and
+see the "Verify signatures" section of the README.
