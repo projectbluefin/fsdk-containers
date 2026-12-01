@@ -53,6 +53,9 @@ at the same FSDK pin) plus the source patch queues in `patches/printing/`,
 staged into the junction by `elements/freedesktop-sdk.bst`. Ghostscript is
 built without X11 (`--without-x`, dropping `xorg-lib-xt.bst`) and without
 GhostPDL's PCL/XPS binaries (`--without-pcl`, `--without-xps`, `--without-gpdl`).
+Since FSDK 26.08.5 upstream itself defaults to `--with-local-zlib=yes` and
+carries a comment above `conf-local`, so the ghostscript hunk no longer touches
+that option; re-check it if the comment or either option set changes.
 
 The source queues carry two OpenPrinting audit fixes until FSDK moves each
 library to a release containing the corresponding upstream commit:
