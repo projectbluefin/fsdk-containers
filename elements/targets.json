@@ -48,6 +48,7 @@
     "elements/podman-vm/",
     "tests/vm-boot.sh",
     "tests/test_donate_clanker_bootstrap.py",
+    ".github/actions/apt-update/",
     ".github/actions/vm-boot-test/"
   ]
 }
