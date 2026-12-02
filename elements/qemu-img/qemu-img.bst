@@ -4,7 +4,7 @@ description: Compile qemu-img from source.
 sources:
 - kind: tar
   url: https://download.qemu.org/qemu-%{qemu_version}.tar.xz
-  ref: 5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22
+  ref: 2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458
 
 build-depends:
   # FSDK 26.08 removed the shell from runtime-minimal; these commands
