@@ -17,7 +17,7 @@
     "base": ["elements/oci/base.bst", "elements/base/", "catalog/base.yaml"],
     "static": ["elements/oci/static.bst", "elements/static/", "catalog/static.yaml"],
     "skopeo": ["elements/oci/skopeo.bst", "elements/skopeo/", "catalog/skopeo.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
-    "lab-runner": ["elements/oci/lab-runner.bst", "elements/lab-runner/", "catalog/lab-runner.yaml"],
+    "lab-runner": ["elements/oci/lab-runner.bst", "elements/lab-runner/", "catalog/lab-runner.yaml", "elements/skopeo/"],
     "python": ["elements/oci/python.bst", "elements/python/", "catalog/python.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "buildah": ["elements/oci/buildah.bst", "elements/buildah/", "catalog/buildah.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "qemu-img": ["elements/oci/qemu-img.bst", "elements/qemu-img/", "catalog/qemu-img.yaml", "elements/oci/base.bst", "catalog/base.yaml"],

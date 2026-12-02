@@ -280,6 +280,37 @@ class PathOwnershipTests(unittest.TestCase):
                         f"select no build target",
                     )
 
+    def test_image_paths_cover_every_reachable_local_element(self):
+        """docs/skills/add-new-image.md: image_paths must cover every local
+        element the image reaches, transitively, so a change to one selects
+        the image. elements/base/ is the documented exemption (it selects the
+        base canary), and shared_paths are covered by the canary too."""
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_catalog_element_reachability import dependency_closure
+
+        exempt = ["elements/base/", *TARGETS["shared_paths"]]
+        for name in TARGETS["oci_images"]:
+            reachable = {
+                f"elements/{rel}"
+                for rel in dependency_closure({f"oci/{name}.bst"})
+            }
+            unowned = sorted(
+                path
+                for path in reachable
+                if not self._owns(name, path)
+                and not any(
+                    path.startswith(p) if p.endswith("/") else path == p
+                    for p in exempt
+                )
+            )
+            with self.subTest(image=name):
+                self.assertEqual(
+                    unowned,
+                    [],
+                    f"{name} reaches these elements but image_paths does not "
+                    f"own them, so a change to one never builds {name}",
+                )
+
     def test_cross_image_ownership_matches_the_layering_rule(self):
         """Only images layered on base may own another image's files, and
         exactly base's OCI element and record (they change the generated
