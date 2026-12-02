@@ -13,6 +13,8 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/apt-update
+
     # QEMU loads efi-virtio.rom for the consumer's `if=virtio` topology;
     # ipxe-qemu provides that ROM on both architectures.
     - name: Install QEMU and UEFI firmware
@@ -21,13 +23,6 @@ runs:
         ARCH: ${{ inputs.arch }}
       run: |
         set -euo pipefail
-        # Retry: a mirror mid-sync (notably ports.ubuntu.com on arm64) fails the
-        # index download with "File has unexpected size" until the sync finishes.
-        for attempt in 1 2 3 4 5; do
-          sudo apt-get update && break
-          [ "${attempt}" -eq 5 ] && exit 1
-          sleep 30
-        done
         case "${ARCH}" in
           x86_64)  sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf ipxe-qemu ;;
           aarch64) sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu ;;
