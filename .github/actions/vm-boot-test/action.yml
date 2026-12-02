@@ -21,7 +21,13 @@ runs:
         ARCH: ${{ inputs.arch }}
       run: |
         set -euo pipefail
-        sudo apt-get update
+        # Retry: a mirror mid-sync (notably ports.ubuntu.com on arm64) fails the
+        # index download with "File has unexpected size" until the sync finishes.
+        for attempt in 1 2 3 4 5; do
+          sudo apt-get update && break
+          [ "${attempt}" -eq 5 ] && exit 1
+          sleep 30
+        done
         case "${ARCH}" in
           x86_64)  sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf ipxe-qemu ;;
           aarch64) sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu ;;
