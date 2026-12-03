@@ -69,12 +69,11 @@ main-branch build with:
 (Builds triggered from other refs, e.g. dispatch test builds, are signed with the
 corresponding branch ref in the certificate identity.)
 
-**Exact-version tags do not always carry a signature of their own.** Since the
-per-tag index annotation landed on 2026-08-20 (#166), every published tag gets
-its own manifest-list digest, but a build signs only the digest of the first tag
-it publishes — the rolling minor-line tag. A point-release tag created by the
-same build therefore has no signature: for example, `cosign verify` on
-`:26.08.0` through `:26.08.4` and `:26.08rc.1` reports `no signatures found`.
+**Some older exact-version tags carry no signature.** Every newly published tag
+is signed. Between 2026-08-20 (#166) and the fix for #610, builds signed only
+the rolling minor-line tag, and those point-release tags are immutable: for
+example, `cosign verify` on `:26.08.0` through `:26.08.4` and `:26.08rc.1`
+reports `no signatures found`.
 Point-release tags published before 2026-08-20 shared one index digest and do
 verify, but the certificate identity is whichever workflow signed at
 publication time: `build.yml` before signing moved into `oci-images.yml` on
