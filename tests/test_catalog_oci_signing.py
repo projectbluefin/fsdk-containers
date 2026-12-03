@@ -59,6 +59,12 @@ fi''',
             tool = self.path / name
             tool.write_text('#!/bin/bash\nset -eu\n' + script + '\n')
             tool.chmod(0o755)
+        # Steps run from this directory and call scripts/retry-backoff.sh; run
+        # the command once so a modelled failure stays a failure without sleeps.
+        retry = self.path / 'scripts' / 'retry-backoff.sh'
+        retry.parent.mkdir()
+        retry.write_text('#!/bin/bash\nexec "$@"\n')
+        retry.chmod(0o755)
         (self.path / 'base.spdx.json').write_text('{}')
         self.output = self.path / 'output'
         self.log = self.path / 'log'
