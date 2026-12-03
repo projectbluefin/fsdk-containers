@@ -1,0 +1,34 @@
+"""Pin that oci-images.yml rides out a short ghcr.io outage (issue #336)."""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = (ROOT / ".github/workflows/oci-images.yml").read_text()
+HELPER = ROOT / "scripts/retry-backoff.sh"
+
+
+class OciImagesRetryTest(unittest.TestCase):
+    def test_every_login_is_retried(self):
+        logins = [l for l in WORKFLOW.splitlines() if "podman login ghcr.io" in l]
+        self.assertGreaterEqual(len(logins), 4)
+        for line in logins:
+            self.assertIn("scripts/retry-backoff.sh", line, line)
+
+    def test_push_is_retried(self):
+        self.assertRegex(
+            WORKFLOW, r"scripts/retry-backoff\.sh just tag-push")
+
+    def test_manifest_staging_probe_is_retried(self):
+        self.assertRegex(
+            WORKFLOW,
+            r'RETRY_DELAYS="10 20 40" scripts/retry-backoff\.sh skopeo inspect --no-tags')
+
+    def test_helper_backoff(self):
+        text = HELPER.read_text()
+        self.assertIn("15 30 60 120", text)
+        self.assertTrue(re.search(r"\bsleep\b", text))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -79,7 +79,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-        run: echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
+        run: |
+          # shellcheck disable=SC2016
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin'
       - name: Build and verify image
         env:
           IMAGE: ${{ inputs.image }}
@@ -91,7 +93,7 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
           ARCH: ${{ matrix.arch }}
-        run: BUILD_IMAGE_NAME="${IMAGE}" just tag-push "${BUILD_IMAGE_REGISTRY}/${IMAGE}-${ARCH}"
+        run: BUILD_IMAGE_NAME="${IMAGE}" scripts/retry-backoff.sh just tag-push "${BUILD_IMAGE_REGISTRY}/${IMAGE}-${ARCH}"
 
   manifest:
     outputs:
@@ -137,8 +139,10 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          # shellcheck disable=SC2016
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin'
+          # shellcheck disable=SC2016
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Generate BuildStream-native SBOM
         env:
@@ -159,7 +163,7 @@ jobs:
           POINT_TAG="$(just tags | tail -1)"
           AVAIL_ARCHS=()
           for arch in x86_64 aarch64; do
-            if skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${POINT_TAG}" >/dev/null 2>&1; then
+            if RETRY_DELAYS="10 20 40" scripts/retry-backoff.sh skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${POINT_TAG}" >/dev/null 2>&1; then
               AVAIL_ARCHS+=("${arch}")
             fi
           done
@@ -404,7 +408,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          # shellcheck disable=SC2016
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Pull and run published architecture image
         env:
