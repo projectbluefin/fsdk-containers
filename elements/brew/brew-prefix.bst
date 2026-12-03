@@ -9,8 +9,8 @@ sources:
 - kind: git_repo
   url: github:Homebrew/brew.git
     # renovate: datasource=github-tags depName=Homebrew/brew
-  track: 7.0.18
-  ref: 7.0.18-0-g17fbd1a26be5a232c38ce78383adb3dd67c6eb13
+  track: 7.0.19
+  ref: 7.0.19-0-gb8443ca5951c6e793802490f83ebfab3c45aa338
   directory: brew-src
 - kind: local
   path: elements/brew/files
