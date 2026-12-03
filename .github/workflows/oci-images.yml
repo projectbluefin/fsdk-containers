@@ -79,7 +79,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-        run: echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
+        run: |
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin'
       - name: Build and verify image
         env:
           IMAGE: ${{ inputs.image }}
@@ -91,7 +92,7 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
           ARCH: ${{ matrix.arch }}
-        run: BUILD_IMAGE_NAME="${IMAGE}" just tag-push "${BUILD_IMAGE_REGISTRY}/${IMAGE}-${ARCH}"
+        run: BUILD_IMAGE_NAME="${IMAGE}" scripts/retry-backoff.sh just tag-push "${BUILD_IMAGE_REGISTRY}/${IMAGE}-${ARCH}"
 
   manifest:
     outputs:
@@ -137,8 +138,8 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Generate BuildStream-native SBOM
         env:
@@ -404,7 +405,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Pull and run published architecture image
         env:
