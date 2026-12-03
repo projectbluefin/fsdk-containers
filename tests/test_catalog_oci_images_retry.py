@@ -19,6 +19,11 @@ class OciImagesRetryTest(unittest.TestCase):
         self.assertRegex(
             WORKFLOW, r"scripts/retry-backoff\.sh just tag-push")
 
+    def test_manifest_staging_probe_is_retried(self):
+        self.assertRegex(
+            WORKFLOW,
+            r'RETRY_DELAYS="10 20 40" scripts/retry-backoff\.sh skopeo inspect --no-tags')
+
     def test_helper_backoff(self):
         text = HELPER.read_text()
         self.assertIn("15 30 60 120", text)
