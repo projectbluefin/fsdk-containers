@@ -4,7 +4,7 @@ sources:
 - kind: git_repo
   url: gitlab:freedesktop-sdk/freedesktop-sdk.git
   track: freedesktop-sdk-26.08*
-  ref: freedesktop-sdk-26.08.5-0-g0687f326122e0389527917335a88d2098530135c
+  ref: freedesktop-sdk-26.08.6-0-gc5c56bafc5ffd18a979e91622533d0b6bc1b9406
 # Source patch queues for the printing stack (elements/printing/). The
 # 0002 patch in patches/freedesktop-sdk wires them into cups-base,
 # libcupsfilters, libppd and cups-filters. Only printing elements change key; see
