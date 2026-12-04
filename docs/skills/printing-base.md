@@ -337,6 +337,10 @@ images are reused without re-pushing, independent of runner compressor changes.
    [shared startup API and example](../printing-entrypoint.md) for validation,
    private-state handling, CUPS defaults and supervision. Adoption in the four
    app repositories is follow-up work; do not copy the library into consumers.
+   PAPPL 1.4 checks the peer address for localhost-only administration: a
+   loopback-published container port can still arrive from a non-loopback peer.
+   For host-network deployments, `PRINTER_APP_LISTEN_HOSTNAME=localhost` binds
+   the listener to loopback without weakening PAPPL's checks.
 
 The shared slim gate unconditionally requires
 `usr/libexec/printer-app/entrypoint-common.sh`, including in images without

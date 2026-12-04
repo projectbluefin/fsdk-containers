@@ -34,6 +34,11 @@ printer_app_validate() {
     done
     printer_app_args+=(-o "server-options=$PRINTER_APP_SERVER_OPTIONS")
   fi
+  if [[ -n "${PRINTER_APP_LISTEN_HOSTNAME:-}" ]]; then
+    [[ "$PRINTER_APP_LISTEN_HOSTNAME" == localhost ]] \
+      || printer_app_usage_error "PRINTER_APP_LISTEN_HOSTNAME supports only 'localhost'"
+    printer_app_args+=(-o "listen-hostname=localhost")
+  fi
   # Validate both syntaxes before checking capability, independent of host files.
   if [[ -n "${PRINTER_APP_AUTH_SERVICE:-}" ]]; then
     [[ "$PRINTER_APP_AUTH_SERVICE" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] \

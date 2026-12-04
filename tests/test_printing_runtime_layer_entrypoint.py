@@ -55,6 +55,9 @@ class EntrypointTests(unittest.TestCase):
                       "no-web-interface,", ",no-web-interface", "no-web-interface no-tls",
                       "No-Web-Interface"):
             cases.append((64, "PRINTER_APP_SERVER_OPTIONS", {"PRINTER_APP_SERVER_OPTIONS": value}))
+        for value in ("0.0.0.0", "127.0.0.1", "example.com", "localhost,foo"):
+            cases.append((64, "PRINTER_APP_LISTEN_HOSTNAME supports only 'localhost'",
+                          {"PRINTER_APP_LISTEN_HOSTNAME": value}))
         for value in ("../shadow", "login other", "-login", ".login", "a=b"):
             cases.append((64, "PAM service name", {"PRINTER_APP_AUTH_SERVICE": value}))
         for value in ("bad;group", "1admins", "-wheel", "two groups"):
@@ -71,6 +74,16 @@ class EntrypointTests(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_listen_hostname(self):
+        result = self.validate(PRINTER_APP_LISTEN_HOSTNAME="localhost")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["-o", "listen-hostname=localhost"])
+        for env in ({}, {"PRINTER_APP_LISTEN_HOSTNAME": ""}):
+            with self.subTest(env=env):
+                result = self.validate(**env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("listen-hostname", result.stdout)
 
     def test_options_instance_and_repeat_calls(self):
         result = self.validate(PRINTER_APP_SERVER_OPTIONS="no-web-interface", PRINTER_APP_INSTANCE="  Office -- north_2!!")
