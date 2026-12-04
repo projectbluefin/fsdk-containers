@@ -38,8 +38,8 @@ override; explicit ports are decimal-normalised and bounded to 1–65535
 (or the app's floor). Leading-zero padding is accepted without octal arithmetic
 or integer overflow. Only `no-web-interface` is allowed as a server option.
 Set `PRINTER_APP_LISTEN_HOSTNAME=localhost` when running the app on the host
-network (as ChairLift does) to make it reachable only from that computer; unset
-or empty leaves the default unchanged, and any other value exits 64.
+network to make it reachable only from that computer; unset or empty leaves
+the default unchanged, and any other value exits 64.
 
 Authentication service names and admin group names are syntax-checked first;
 authentication is then refused because this PAPPL build has no PAM support.
