@@ -46,6 +46,12 @@ The pipeline consists of three phases:
 4. **ORAS Attachment:** Binds the SPDX SBOM to the published OCI multi-arch manifest list as a referrer.
 5. **Referrer Signing:** Signs the attached SBOM OCI artifact, ensuring the entire graph (image + metadata) is cryptographically bound and verifiable.
 
+Each published tag has a distinct index digest because its `ref.name`
+annotation names that tag. Sign and attach a signed SBOM and a separate
+registry attestation to each newly published digest. Already-published point
+tags remain immutable and are not retroactively signed. The scheduled scan
+defaults to the rolling first tag, not the last (point-release) tag.
+
 ---
 
 ## Local Verification Runbook
@@ -133,28 +139,29 @@ permissions:
 ```
 
 ### 3. Signing the Manifest List (Index) Digest (Blocking Gotcha)
-Always resolve and sign the manifest list/index digest, not just the mutable tag. Tag signing is vulnerable to TOCTOU race conditions. Resolve the canonical digest using `skopeo inspect`:
+Always sign the manifest list/index digest, never the mutable tag. Push the
+index by digest, then sign it, attach and sign the SBOM, and attest it before
+adding the tag with `oras tag`. Do not resolve the digest from the tag: before
+tagging, it is missing or still names the previous index.
 ```bash
-DIGEST=$(skopeo inspect --creds "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" "docker://${REPO}:${t}" | jq -r '.Digest')
+docker buildx imagetools create --dry-run -t "${REPO}:${t}" "${ANNOTATION_ARGS[@]}" "${SOURCES[@]}" > index.json
+DIGEST="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+oras manifest push --media-type application/vnd.oci.image.index.v1+json "${REPO}@${DIGEST}" index.json
 cosign sign -y "${REPO}@${DIGEST}"
 ```
 
-**Only the first tag's digest is signed.** `oci-images.yml` resolves `FIRST_TAG`
-from `just tags`, which prints the rolling minor line before the exact version,
-and signs (and attests) that one digest. Since the per-tag `ref.name` index
-annotation landed (2026-08-20, #166), each tag has its own index digest, so an
-exact point-release tag published by the same build has no signature:
-`cosign verify ghcr.io/projectbluefin/base:26.08.4` fails while `:26.08`
-verifies. Tags published before that annotation (`:25.08.13`–`:25.08.15`)
+**Every newly published tag's digest is signed.** Since the per-tag `ref.name`
+index annotation landed (2026-08-20, #166), each tag has its own index digest.
+Before the fix for #610, only the rolling tag's digest was signed, so some
+immutable point-release tags (e.g. `:26.08.0`–`:26.08.4`) remain unsigned.
+Tags published before that annotation (`:25.08.13`–`:25.08.15`)
 shared the signed index digest and do verify, but the certificate identity is
 whichever workflow signed at publication time: `build.yml` before signing moved
 into `oci-images.yml` on 2026-08-01 (#32), and `oci-images.yml` after. So
 `:25.08.13` and `:25.08.14` verify with the `build.yml` identity, as does
 `:25.08.15` for every other image that published it; `lab-runner`'s
 `:25.08.15` was published on 2026-08-04 and verifies with the
-`oci-images.yml` identity. The README and SECURITY.md state this for consumers;
-if exact-version tags must verify, sign and attest each published tag's digest,
-not only `FIRST_TAG`.
+`oci-images.yml` identity. The README and SECURITY.md state this for consumers.
 
 ### 4. Pip Wheel Cache
 Always cache the pip wheel for `buildstream-sbom` in CI, pinned to the exact commit hash:
@@ -199,12 +206,12 @@ See jq's [update assignment](https://jqlang.org/manual/v1.7/#update-assignment)
 and [alternative operator](https://jqlang.org/manual/v1.7/#alternative-operator)
 for the nested update and null fallback semantics.
 
-The same scan matrix includes the published Ghostscript, Gutenprint and HPLIP
-printer apps under `ghcr.io/projectbluefin`, independently of `oci_images`.
+The same scan matrix includes the published Ghostscript, Gutenprint, HPLIP and
+PS printer apps under `ghcr.io/projectbluefin`, independently of `oci_images`.
 These consumers always scan `:stable`, the tag they publish, including on manual runs with an FSDK
 tag override. Their SBOM signatures must match each consumer's exact
 `registry-actions.yml@refs/heads/main` identity; the FSDK workflow identity
-remains unchanged for catalog images. Add `ps-printer-app` only after it publishes.
+remains unchanged for catalog images.
 All entries share the Monday schedule, medium cutoff, report-only Grype policy,
 and existing warning/skip behavior for unpublished images or missing SBOMs.
 
@@ -218,13 +225,13 @@ Consumer signature verification uses Cosign's [certificate identity check](https
   `gh attestation verify oci://IMAGE:TAG -R projectbluefin/fsdk-containers
   --signer-repo projectbluefin/fsdk-containers`. A bare `-R` fails.
 - **`push-to-registry: true` takes a single subject.** `actions/attest`
-  requires one fully-qualified digest subject, and GHA has no step-level loop,
-  so a job handling N images cannot push N registry attestations. The
+  requires one fully-qualified digest subject, and GHA has no step-level loop.
+  The OCI image job has one attestation step per possible tag (at most two);
+  both push their own registry referrer. For other jobs handling N images, the
   multi-subject escape hatch is `subject-checksums` with
   `push-to-registry: false` — verification still works (`gh attestation
   verify` fetches via the GitHub API by default); only the
-  registry-referrer/`--bundle-from-oci` path is lost. The SPDX SBOM referrer
-  has no such limit: plain `oras attach` + `cosign sign` loops in shell.
+  registry-referrer/`--bundle-from-oci` path is lost.
 - **The VM guest disk has no registry**, so it uses `actions/attest` with
   `subject-path` (glob over `.raw`/`.qcow2`/`.raw.zst`/`.qcow2.zst`) and `push-to-registry: false`,
   plus a second call with `sbom-path` for the SPDX file — per arch, matching
