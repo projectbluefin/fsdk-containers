@@ -63,6 +63,7 @@ class AlertLookupTests(unittest.TestCase):
             **os.environ,
             "PATH": f"{self.directory}:{os.environ['PATH']}",
             "GH_TOKEN": "fixture-only",
+            "WORKFLOW": "Build images",
             "ALERT_FIXTURE": str(self.fixture),
             "ALERT_CALLS": str(self.calls),
             "GITHUB_OUTPUT": str(self.output),
@@ -135,6 +136,20 @@ class AlertLookupTests(unittest.TestCase):
         self.assertIn("Multiple CI alert issues match", result.stderr)
         self.assertFalse(any(call[0] == "issue" for call in calls))
         self.assertFalse(self.output.exists())
+
+    def test_each_publisher_gets_its_own_alert(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci-alert.yml").read_text())
+        # PyYAML reads the `on:` key as the boolean True.
+        watched = workflow[True]["workflow_run"]["workflows"]
+        for name in ("printing-base.yml", "printing-runtime-layer.yml"):
+            publisher = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())["name"]
+            self.assertIn(publisher, watched)
+        self.assertIn("github.event.workflow_run.event == 'schedule'", workflow["jobs"]["alert"]["if"])
+        self.env["WORKFLOW"] = "Printing base bundle"
+        result, calls = self.exercise([[{"number": 336, "title": TITLE, "state": "open"}]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        self.assertEqual(create[create.index("--title") + 1], "[CI] Printing base bundle failed on main")
 
 
 if __name__ == "__main__":
