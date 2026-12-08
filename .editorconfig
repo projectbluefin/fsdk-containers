@@ -20,3 +20,6 @@ indent_size = 4
 
 [*.{yml,yaml,bst}]
 indent_size = 2
+
+[{go.mod,*.terminfo}]
+indent_style = tab
