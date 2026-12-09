@@ -73,7 +73,7 @@ class AlertRecoveryTests(unittest.TestCase):
         self.calls = self.directory / "calls.jsonl"
         self.fixture = self.directory / "fixture.json"
         self.workflow = yaml.safe_load((ROOT / ".github/workflows/ci-alert.yml").read_text())["jobs"]["alert"]
-        self.event = {"event": "push", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40, "html_url": RUN_URL, "id": "123"}
+        self.event = {"name": "Build images", "event": "push", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40, "html_url": RUN_URL, "id": "123"}
         self.data = {
             "main_sha": "a" * 40, "issue_state": "OPEN",
             "issues": [{"number": 336, "title": TITLE, "state": "open"}],
@@ -114,6 +114,7 @@ class AlertRecoveryTests(unittest.TestCase):
                 "PATH": f"{self.directory}:{os.environ['PATH']}",
                 "ALERT_FIXTURE": str(self.fixture), "ALERT_CALLS": str(self.calls),
                 "GITHUB_OUTPUT": str(output),
+                **{key: self.render(value) for key, value in self.workflow.get("env", {}).items()},
                 **{key: self.render(value) for key, value in step.get("env", {}).items()},
             }
             result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
@@ -248,6 +249,13 @@ class AlertRecoveryTests(unittest.TestCase):
                 code, calls = self.exercise()
                 self.assertEqual((code, calls), (0, []))
                 self.event[key] = original
+
+    def test_failed_scheduled_publisher_creates_its_own_alert(self):
+        self.event.update(name="Printing runtime layer", event="schedule", conclusion="failure")
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        self.assertEqual(create[create.index("--title") + 1], "[CI] Printing runtime layer failed on main")
 
 
 if __name__ == "__main__":
