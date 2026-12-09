@@ -19,10 +19,10 @@ sources:
   (?):
   - arch == "x86_64":
       url: "k8s-bin:release/%{kubectl_version}/bin/linux/amd64/kubectl"
-      ref: 9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
+      ref: dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
   - arch == "aarch64":
       url: "k8s-bin:release/%{kubectl_version}/bin/linux/arm64/kubectl"
-      ref: da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f
+      ref: 266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871
   filename: kubectl
 
 config:
