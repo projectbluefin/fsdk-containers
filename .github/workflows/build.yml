@@ -79,6 +79,7 @@ jobs:
       contents: read
     outputs:
       oci_images: ${{ steps.resolve.outputs.oci_images }}
+      printing: ${{ steps.resolve.outputs.printing }}
       vm_guest: ${{ steps.resolve.outputs.vm_guest }}
       any_oci: ${{ steps.resolve.outputs.any_oci }}
     steps:
@@ -101,6 +102,7 @@ jobs:
           OCI="$(jq -c '.oci_images' <<<"${TARGETS}")"
           {
             echo "oci_images=${OCI}"
+            echo "printing=$(jq -r '.printing' <<<"${TARGETS}")"
             echo "vm_guest=$(jq -r '.vm_guest' <<<"${TARGETS}")"
             echo "any_oci=$(jq -r '.oci_images | length > 0' <<<"${TARGETS}")"
           } >> "$GITHUB_OUTPUT"
@@ -108,6 +110,7 @@ jobs:
             echo "### Changed-target selection"
             echo
             echo "- Selected OCI images: \`$(jq -r '.oci_images | if length == 0 then "none" else join(", ") end' <<<"${TARGETS}")\`"
+            echo "- Selected printing targets: \`$(jq -r '.printing' <<<"${TARGETS}")\`"
             echo "- Selected podman-vm guest: \`$(jq -r '.vm_guest' <<<"${TARGETS}")\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -153,6 +156,56 @@ jobs:
         run: |
           BUILD_IMAGE_NAME="${IMAGE}" just build
           BUILD_IMAGE_NAME="${IMAGE}" just verify
+
+  # Same shape for the shared printing lane: build the runtime layer (which
+  # compiles pappl, pappl-retrofit, and the patched FSDK printing stack and
+  # runs the slim-printing gate), build the opt-in printing stacks
+  # (foomatic-db and mutool), and smoke-test the runtime layer without any
+  # registry login, push, signing, or OIDC permissions.
+  pr-build-printing:
+    needs: changed-targets
+    if: github.event_name == 'pull_request' && needs.changed-targets.outputs.printing == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: just
+      - name: Build and smoke-test ${{ matrix.arch }} printing targets
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if just bst source fetch gnome-build-meta.bst; then
+              break
+            fi
+            echo "bst source fetch failed (attempt ${attempt}/5)" >&2
+            if [[ "${attempt}" -eq 5 ]]; then exit 1; fi
+            sleep 15
+          done
+          just build-printing-runtime-layer
+          just bst --network-retries 5 build \
+            --ignore-project-source-remotes \
+            --source-remote url=https://cache.projectbluefin.io:11001,push=false \
+            printing/foomatic-db.bst printing/mutool.bst
+          IMAGE_ID="$(podman pull -q oci:.build-out)"
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/gs --version
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/python3 -c 'import ssl'
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/bash -ec \
+            'test -x /usr/bin/catatonit; test -x /usr/bin/dbus-daemon'
 
   # Cheap host-side gate for the guest bootstrap contract: no VM, no
   # BuildStream. Unit-covers elements/podman-vm/files/donate-clanker-bootstrap.py
@@ -226,7 +279,7 @@ jobs:
   # One stable check for branch protection, including intentionally skipped builds.
   pr-builds:
     name: PR builds
-    needs: [changed-targets, pr-build-oci, pr-guest-contract, pr-build-vm-guest]
+    needs: [changed-targets, pr-build-oci, pr-build-printing, pr-guest-contract, pr-build-vm-guest]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -236,10 +289,11 @@ jobs:
         env:
           CHANGED_TARGETS: ${{ needs.changed-targets.result }}
           OCI_BUILD: ${{ needs.pr-build-oci.result }}
+          PRINTING_BUILD: ${{ needs.pr-build-printing.result }}
           GUEST_CONTRACT: ${{ needs.pr-guest-contract.result }}
           VM_BUILD: ${{ needs.pr-build-vm-guest.result }}
         run: |
-          for result in "$CHANGED_TARGETS" "$OCI_BUILD" "$GUEST_CONTRACT" "$VM_BUILD"; do
+          for result in "$CHANGED_TARGETS" "$OCI_BUILD" "$PRINTING_BUILD" "$GUEST_CONTRACT" "$VM_BUILD"; do
             if [[ "$result" == failure || "$result" == cancelled ]]; then
               echo "A required PR build dependency ended with $result" >&2
               exit 1

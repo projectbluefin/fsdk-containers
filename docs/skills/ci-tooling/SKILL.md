@@ -1,7 +1,7 @@
 ---
 name: ci-tooling
-version: "1.7"
-last_updated: 2026-10-25
+version: "1.8"
+last_updated: 2026-12-09
 id: ci-tooling
 one_line_purpose: Write and debug the GitHub Actions workflows that build and publish images.
 entry_point: docs/skills/ci-tooling/SKILL.md
@@ -60,8 +60,8 @@ group. See GitHub's [merge_group reference](https://docs.github.com/en/actions/r
 `PR builds` aggregates changed-target selection and the PR-only build jobs into
 one stable check. It accepts skipped builds but fails on failed or cancelled
 dependencies; on merge groups the builds are skipped, so the PR run is the
-actual build gate. A maintainer must configure this check as required. The
-separate brew nspawn and printing runtime workflows are not included.
+actual build gate. A maintainer must configure this check as required. Printing
+is gated via `pr-build-printing`; the separate brew nspawn workflow is excluded.
 
 ### Prow reviewer-request failures are not build failures
 

@@ -275,6 +275,46 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                                  expect_failure=True)
         self.assertEqual(calls, [])
 
+    def test_pr_gate_lives_in_build_yml_without_publication_privileges(self):
+        """Pull-request printing builds run under build.yml's required
+        `PR builds` gate, never in printing-runtime-layer.yml (#656)."""
+        publisher = yaml.safe_load(
+            (WORKFLOW_DIR / "printing-runtime-layer.yml").read_text()
+        )
+        # PyYAML parses `on:` as boolean True.
+        self.assertNotIn("pull_request", publisher[True])
+        self.assertNotIn("verify", publisher["jobs"])
+
+        build_wf = yaml.safe_load((WORKFLOW_DIR / "build.yml").read_text())
+        pr_job = build_wf["jobs"]["pr-build-printing"]
+        self.assertEqual(pr_job["permissions"], {"contents": "read"})
+        self.assertEqual(
+            pr_job["strategy"]["matrix"]["arch"],
+            ["x86_64", "aarch64"],
+        )
+        run_step = next(s["run"] for s in pr_job["steps"] if "run" in s)
+        calls = self._run_script(run_step)
+        self.assertIn(["just", "bst", "source", "fetch", "gnome-build-meta.bst"], calls)
+        self.assertIn(["just", "build-printing-runtime-layer"], calls)
+        self.assertIn([
+            "just", "bst", "--network-retries", "5", "build",
+            "--ignore-project-source-remotes",
+            "--source-remote", "url=https://cache.projectbluefin.io:11001,push=false",
+            "printing/foomatic-db.bst", "printing/mutool.bst",
+        ], calls)
+        podman_runs = [c for c in calls if c[:2] == ["podman", "run"]]
+        self.assertEqual(len(podman_runs), 3)
+        for call in podman_runs:
+            self.assertIn("--network", call)
+            self.assertEqual(call[call.index("--network") + 1], "none")
+        self.assertFalse(
+            any(
+                c[:2] in (["podman", "login"], ["podman", "push"], ["skopeo", "copy"])
+                or c[0] == "cosign"
+                for c in calls
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

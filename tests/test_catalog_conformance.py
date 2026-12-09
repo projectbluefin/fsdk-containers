@@ -369,6 +369,49 @@ class PathOwnershipTests(unittest.TestCase):
             "would select a target that cannot be built",
         )
 
+    def test_printing_paths_cover_every_reachable_printing_element_and_asset(self):
+        """Every element, local file, include, and patch reachable from the
+        printing targets must match `printing_paths` so `just changed-targets`
+        selects `printing: true` and `PR builds` gates the change (#656)."""
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_catalog_element_reachability import dependency_closure
+
+        prefixes = TARGETS["printing_paths"]
+
+        def matches(path: str) -> bool:
+            return any(
+                path.startswith(p) if p.endswith("/") else path == p
+                for p in prefixes
+            )
+
+        printing_roots = {
+            "oci/printing-runtime-layer.bst",
+            "printing/base.bst",
+            "printing/foomatic-db.bst",
+            "printing/mutool.bst",
+        }
+        required = {
+            *(f"elements/{rel}" for rel in dependency_closure(printing_roots)),
+            *(
+                str(p.relative_to(ROOT))
+                for p in (ROOT / "elements" / "printing").rglob("*")
+                if p.is_file()
+            ),
+            *(
+                str(p.relative_to(ROOT))
+                for p in (ROOT / "patches" / "printing").rglob("*")
+                if p.is_file()
+            ),
+            "include/slim-printing.yml",
+        }
+        unowned = sorted(path for path in required if not matches(path))
+        self.assertEqual(
+            unowned,
+            [],
+            "printing elements or assets not matched by `printing_paths` in "
+            f"elements/targets.json: {unowned}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
