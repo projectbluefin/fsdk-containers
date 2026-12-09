@@ -101,12 +101,34 @@ class AlertRecoveryTests(unittest.TestCase):
         condition = re.sub(r"github\.event\.workflow_run\.\w+|steps\.\w+\.outputs\.\w+", lambda match: repr(self.resolve(match[0])), condition)
         return eval(condition.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
 
+    def find_alert_issue(self, step):
+        """Stand in for projectbluefin/actions find-alert-issue, which is tested in its own repository."""
+        self.assertRegex(
+            step["uses"],
+            r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
+            step["uses"],
+        )
+        title = self.render(step["with"]["title"])
+        author = step["with"].get("author", "github-actions[bot]")
+        matches = [issue["number"] for issue in self.data["issues"]
+                   if issue["title"] == title and issue.get("user", {}).get("login") == author]
+        if len(matches) > 1:
+            return 1, {}
+        return 0, {"issue_number": str(matches[0]) if matches else ""}
+
     def exercise(self):
         self.fixture.write_text(json.dumps(self.data))
         if not self.enabled(self.workflow["if"]):
             return 0, []
+        returncode = 0
         for index, step in enumerate(self.workflow["steps"]):
             if not self.enabled(step.get("if", "True")):
+                continue
+            if "uses" in step:
+                returncode, outputs = self.find_alert_issue(step)
+                if returncode:
+                    break
+                self.outputs[step["id"]] = outputs
                 continue
             output = self.directory / f"output-{index}"
             env = {
@@ -117,31 +139,9 @@ class AlertRecoveryTests(unittest.TestCase):
                 **{key: self.render(value) for key, value in self.workflow.get("env", {}).items()},
                 **{key: self.render(value) for key, value in step.get("env", {}).items()},
             }
-            if "uses" in step:
-                self.assertRegex(
-                    step["uses"],
-                    r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
-                )
-                with_inputs = {key: self.render(value) for key, value in step.get("with", {}).items()}
-                env.update({
-                    "GH_TOKEN": "fixture-only",
-                    "GH_REPO": "projectbluefin/fsdk-containers",
-                    "TITLE": with_inputs["title"],
-                    "AUTHOR": with_inputs.get("author", "github-actions[bot]"),
-                    "STATE": with_inputs.get("state", "all"),
-                })
-                find_shell = '''set -euo pipefail
-raw=$(gh api --paginate --slurp "repos/${GH_REPO}/issues?state=${STATE}&per_page=100")
-issue_num=$(jq -r --arg title "$TITLE" --arg author "$AUTHOR" '
-  [.[][] | select(.pull_request == null and .user.login == $author and .title == $title)]
-  | if length > 1 then error("Multiple alert issues match; refusing to select one")
-    else .[0].number // empty end' <<< "$raw")
-echo "issue_number=${issue_num:-}" >> "$GITHUB_OUTPUT"
-'''
-                result = subprocess.run(["bash", "-c", find_shell], env=env, text=True, capture_output=True)
-            else:
-                result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
-            if result.returncode:
+            result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
+            returncode = result.returncode
+            if returncode:
                 break
             if step.get("id") and output.exists():
                 values = {}
@@ -160,7 +160,7 @@ echo "issue_number=${issue_num:-}" >> "$GITHUB_OUTPUT"
                         values[key] = value
                 self.outputs[step["id"]] = values
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
-        return result.returncode, calls
+        return returncode, calls
 
     def test_current_green_closes_open_alert_with_actual_run_link(self):
         code, calls = self.exercise()
@@ -272,6 +272,14 @@ echo "issue_number=${issue_num:-}" >> "$GITHUB_OUTPUT"
                 self.assertIn(f"oci-images (node) / build (x86_64)](https://example.invalid/2) ({conclusion})", body)
                 self.assertNotIn("successful job", body)
                 self.assertFalse(any(call[:2] == ["issue", "close"] for call in calls))
+
+    def test_strangers_issue_with_alert_title_is_ignored(self):
+        self.event["conclusion"] = "failure"
+        self.data["issues"] = [{"number": 999, "title": TITLE, "state": "open", "user": {"login": "someone-else"}}]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual(len([call for call in calls if call[:2] == ["issue", "create"]]), 1)
+        self.assertFalse(any("999" in call for call in calls))
 
     def test_success_without_alert_does_not_create_one(self):
         self.data["issues"] = []

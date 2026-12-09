@@ -73,6 +73,9 @@ class AlertLookupTests(unittest.TestCase):
         )
         self.assertNotIn("run", lookup)
         self.assertEqual(lookup.get("with"), {"title": TITLE_TEMPLATE})
+        alert = next(step for step in self.steps if step["name"] == "Create or reopen alert issue")
+        self.assertIn('--title "[CI] ${WORKFLOW} failed on main"', alert["run"])
+        self.assertEqual(alert["env"]["EXISTING"], "${{ steps.find.outputs.issue_number }}")
 
     def test_matched_alert_is_reopened_and_relabeled(self):
         result, calls = self.run_alert_step("336")
