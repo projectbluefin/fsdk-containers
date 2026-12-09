@@ -1,9 +1,8 @@
-"""Exercise the alert lookup shell against paginated API fixtures, never GitHub."""
+"""Check the alert lookup wiring and the create step against a fake gh, never GitHub."""
 
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -46,7 +45,6 @@ raise SystemExit("Unexpected gh invocation: " + repr(args))
 '''
 
 
-@unittest.skipIf(shutil.which("jq") is None, "jq is required for API fixture filtering")
 class AlertLookupTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -72,70 +70,44 @@ class AlertLookupTests(unittest.TestCase):
             "FAILURES": "- [build](https://example.invalid/job/1) (failure)",
         }
 
-    def exercise(self, pages, api_error=False):
-        self.fixture.write_text(json.dumps({"pages": pages, "api_error": api_error}))
-        lookup = next(step for step in self.steps if step.get("id") == "find")
-        result = self.run_step(lookup)
-        if result.returncode == 0:
-            self.env["EXISTING"] = self.output.read_text().removeprefix("issue_number=").strip()
-            alert = next(step for step in self.steps if step["name"] == "Create or reopen alert issue")
-            result = self.run_step(alert)
-        return result, [json.loads(line) for line in self.calls.read_text().splitlines()]
+    def exercise(self, existing=""):
+        """Run the create step as the workflow would after the shared lookup chose `existing`."""
+        self.fixture.write_text(json.dumps({"pages": [[]], "api_error": False}))
+        self.env["EXISTING"] = existing
+        alert = next(step for step in self.steps if step["name"] == "Create or reopen alert issue")
+        result = self.run_step(alert)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
+        return result, calls
 
     def run_step(self, step):
         shell = step["run"].replace("${{ github.repository }}", "projectbluefin/fsdk-containers")
         return subprocess.run(["bash", "-c", shell], env=self.env, text=True, capture_output=True)
 
-    def test_closed_alert_beyond_first_hundred_is_reopened_not_duplicated(self):
-        newer = [{"number": number, "title": f"Other issue {number}", "state": "open"} for number in range(600, 470, -1)]
-        newer[0]["title"] = f"Follow-up: {TITLE}"
-        newer[1].update(title=TITLE, pull_request={"url": "https://example.invalid/pr/599"})
-        pages = [newer[:100], newer[100:] + [{"number": 336, "title": TITLE, "state": "closed"}]]
-        result, calls = self.exercise(pages)
+    def test_lookup_uses_the_shared_action_with_the_title_the_create_step_uses(self):
+        # The lookup itself (exact title, creator filter, refusal on two matches) is
+        # tested in projectbluefin/actions; here we pin the wiring.
+        lookup = next(step for step in self.steps if step.get("id") == "find")
+        self.assertTrue(lookup["uses"].startswith("projectbluefin/actions/actions/find-alert-issue@"))
+        self.assertNotIn("run", lookup)
+        self.assertEqual(lookup["with"], {"title": "[CI] ${{ github.event.workflow_run.name }} failed on main"})
+        alert = next(step for step in self.steps if step["name"] == "Create or reopen alert issue")
+        self.assertIn('--title "[CI] ${WORKFLOW} failed on main"', alert["run"])
+        self.assertEqual(alert["env"]["EXISTING"], "${{ steps.find.outputs.issue_number }}")
+
+    def test_found_alert_is_reopened_not_duplicated(self):
+        result, calls = self.exercise("336")
         self.assertEqual(result.returncode, 0, result.stderr)
         mutations = [call for call in calls if call[0] == "issue"]
         self.assertEqual([call[:3] for call in mutations], [["issue", "reopen", "336"], ["issue", "edit", "336"]])
         self.assertIn("--add-label", mutations[1])
 
-    def test_open_exact_alert_is_reused(self):
-        result, calls = self.exercise([[{"number": 336, "title": TITLE, "state": "open"}]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([call[:3] for call in calls if call[0] == "issue"], [["issue", "reopen", "336"], ["issue", "edit", "336"]])
-
-    def test_no_exact_issue_creates_alert_without_touching_fuzzy_matches_or_prs(self):
-        result, calls = self.exercise([[
-            {"number": 600, "title": f"Follow-up: {TITLE}", "state": "open"},
-            {"number": 599, "title": TITLE, "state": "open", "pull_request": {}},
-        ]])
+    def test_no_found_alert_creates_one_with_the_expected_title(self):
+        result, calls = self.exercise("")
         self.assertEqual(result.returncode, 0, result.stderr)
         mutations = [call for call in calls if call[0] == "issue"]
         self.assertEqual(len(mutations), 1)
         self.assertEqual(mutations[0][:2], ["issue", "create"])
         self.assertEqual(mutations[0][mutations[0].index("--title") + 1], TITLE)
-
-    def test_successful_empty_lookup_creates_alert(self):
-        result, calls = self.exercise([[]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([call[:2] for call in calls if call[0] == "issue"], [["issue", "create"]])
-
-    def test_failed_lookup_never_creates_or_changes_an_issue(self):
-        result, calls = self.exercise([[]], api_error=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(any(call[0] == "issue" for call in calls))
-        self.assertFalse(self.output.exists())
-
-    def test_later_page_failure_discards_partial_lookup_output(self):
-        result, calls = self.exercise([[]], api_error="partial")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(any(call[0] == "issue" for call in calls))
-        self.assertFalse(self.output.exists())
-
-    def test_multiple_exact_issues_fail_closed_instead_of_picking_one(self):
-        result, calls = self.exercise([[{"number": number, "title": TITLE, "state": "open"} for number in (336, 600)]])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Multiple CI alert issues match", result.stderr)
-        self.assertFalse(any(call[0] == "issue" for call in calls))
-        self.assertFalse(self.output.exists())
 
     def test_each_publisher_gets_its_own_alert(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci-alert.yml").read_text())
@@ -146,7 +118,7 @@ class AlertLookupTests(unittest.TestCase):
             self.assertIn(publisher, watched)
         self.assertIn("github.event.workflow_run.event == 'schedule'", workflow["jobs"]["alert"]["if"])
         self.env["WORKFLOW"] = "Printing base bundle"
-        result, calls = self.exercise([[{"number": 336, "title": TITLE, "state": "open"}]])
+        result, calls = self.exercise("")
         self.assertEqual(result.returncode, 0, result.stderr)
         create = next(call for call in calls if call[:2] == ["issue", "create"])
         self.assertEqual(create[create.index("--title") + 1], "[CI] Printing base bundle failed on main")
