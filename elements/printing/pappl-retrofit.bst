@@ -8,7 +8,7 @@ sources:
 - kind: git_repo
   url: github:OpenPrinting/pappl-retrofit.git
   track: master
-  ref: 39b6313c607642f1844cb949c74ce929b3d592b7
+  ref: c05249d7c5778d0543543aa9b43a7585e70d16e4
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
