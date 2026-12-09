@@ -117,7 +117,11 @@ class AlertRecoveryTests(unittest.TestCase):
                 **{key: self.render(value) for key, value in self.workflow.get("env", {}).items()},
                 **{key: self.render(value) for key, value in step.get("env", {}).items()},
             }
-            if step.get("uses") == "projectbluefin/actions/actions/find-alert-issue@v1":
+            if "uses" in step:
+                self.assertRegex(
+                    step["uses"],
+                    r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
+                )
                 with_inputs = {key: self.render(value) for key, value in step.get("with", {}).items()}
                 env.update({
                     "GH_TOKEN": "fixture-only",

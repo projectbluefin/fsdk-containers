@@ -114,7 +114,10 @@ duplicates. It searches all issue states and reapplies the `kind/bug` and
 `priority/critical-urgent` labels whenever it reopens the issue.
 
 The canonical alert lookup delegates to
-`projectbluefin/actions/actions/find-alert-issue@v1`, which paginates the
+`projectbluefin/actions/actions/find-alert-issue` (pinned by full commit SHA
+with `# v1 # zizmor: ignore[ref-version-mismatch]`, matching
+`validate-renovate.yml` so a moving `v1` tag in `projectbluefin/actions` does
+not fail unrelated PRs before Renovate updates the pin), which paginates the
 repository Issues API with `state=all` and matches both the full title and the
 creator (`github-actions[bot]`) exactly, excluding pull requests and issues
 opened by other accounts. Do not take the first title-search result or match

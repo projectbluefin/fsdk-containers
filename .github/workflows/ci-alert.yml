@@ -56,8 +56,9 @@ jobs:
 
       - name: Check for existing alert issue
         id: find
-        # Shared first-party alert lookup uses the managed @v1 tag (projectbluefin/actions#831).
-        uses: projectbluefin/actions/actions/find-alert-issue@v1 # zizmor: ignore[unpinned-uses]
+        # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
+        # Without this, every PR fails the audit from each v1 move until Renovate's next run.
+        uses: projectbluefin/actions/actions/find-alert-issue@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1 # zizmor: ignore[ref-version-mismatch]
         with:
           title: "[CI] ${{ github.event.workflow_run.name }} failed on main"
 

@@ -1,4 +1,4 @@
-"""Verify ci-alert.yml delegates lookup to find-alert-issue@v1 and consumes its output."""
+"""Verify ci-alert.yml delegates lookup to SHA-pinned find-alert-issue and consumes its output."""
 
 import json
 import os
@@ -11,7 +11,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARED_LOOKUP_ACTION = "projectbluefin/actions/actions/find-alert-issue@v1"
+SHARED_LOOKUP_ACTION_RE = r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$"
 TITLE_TEMPLATE = "[CI] ${{ github.event.workflow_run.name }} failed on main"
 TITLE = "[CI] Build images failed on main"
 FAKE_GH = r'''#!/usr/bin/env python3
@@ -62,9 +62,15 @@ class AlertLookupTests(unittest.TestCase):
         return result, calls
 
     def test_lookup_step_uses_shared_creator_filtered_action(self):
+        workflow_text = (ROOT / ".github/workflows/ci-alert.yml").read_text()
         lookup = next(step for step in self.steps if step.get("id") == "find")
         self.assertEqual(lookup["name"], "Check for existing alert issue")
-        self.assertEqual(lookup.get("uses"), SHARED_LOOKUP_ACTION)
+        self.assertRegex(lookup.get("uses", ""), SHARED_LOOKUP_ACTION_RE)
+        self.assertNotIn("unpinned-uses", workflow_text)
+        self.assertRegex(
+            workflow_text,
+            r"uses:\s+projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}\s+#\s*v1\s+#\s*zizmor:\s*ignore\[ref-version-mismatch\]",
+        )
         self.assertNotIn("run", lookup)
         self.assertEqual(lookup.get("with"), {"title": TITLE_TEMPLATE})
 
