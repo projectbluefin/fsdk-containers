@@ -179,9 +179,10 @@ class AlertRecoveryTests(unittest.TestCase):
         self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
         edit = next(call for call in calls if call[:2] == ["issue", "edit"])
         body = edit[edit.index("--body") + 1]
-        for conclusion in ("failure", "cancelled", "timed_out", "skipped"):
+        for conclusion in ("failure", "cancelled", "timed_out"):
             self.assertIn(f"({conclusion})", body)
-        self.assertNotIn("(success)", body)
+        for conclusion in ("skipped", "success"):
+            self.assertNotIn(f"({conclusion})", body)
         self.assertIn(RUN_URL, body)
         self.assertFalse(any(call[:2] in (["issue", "create"], ["issue", "close"]) for call in calls))
 
@@ -256,6 +257,24 @@ class AlertRecoveryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         create = next(call for call in calls if call[:2] == ["issue", "create"])
         self.assertEqual(create[create.index("--title") + 1], "[CI] Printing runtime layer failed on main")
+
+    def test_skipped_pr_only_jobs_stay_out_of_failure_alerts(self):
+        self.event.update(name="Printing runtime layer", event="schedule", conclusion="failure")
+        self.data["issues"] = []
+        self.data["jobs"] = [
+            {"name": "verify", "html_url": "https://example.invalid/verify", "conclusion": "skipped"},
+            {"name": "build (x86_64)", "html_url": "https://example.invalid/build-x86", "conclusion": "failure"},
+            {"name": "build (aarch64)", "html_url": "https://example.invalid/build-arm", "conclusion": "success"},
+            {"name": "manifest", "html_url": "https://example.invalid/manifest", "conclusion": "skipped"},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("- [build (x86_64)](https://example.invalid/build-x86) (failure)", body)
+        self.assertNotIn("verify", body)
+        self.assertNotIn("manifest", body)
+        self.assertNotIn("(skipped)", body)
 
 
 if __name__ == "__main__":
