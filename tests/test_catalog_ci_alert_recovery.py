@@ -76,7 +76,7 @@ class AlertRecoveryTests(unittest.TestCase):
         self.event = {"name": "Build images", "event": "push", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40, "html_url": RUN_URL, "id": "123"}
         self.data = {
             "main_sha": "a" * 40, "issue_state": "OPEN",
-            "issues": [{"number": 336, "title": TITLE, "state": "open"}],
+            "issues": [{"number": 336, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}}],
             "jobs": [{"name": conclusion + " job", "html_url": f"https://example.invalid/jobs/{index}", "conclusion": conclusion}
                      for index, conclusion in enumerate(("failure", "cancelled", "timed_out", "skipped", "success"))],
         }
@@ -117,7 +117,26 @@ class AlertRecoveryTests(unittest.TestCase):
                 **{key: self.render(value) for key, value in self.workflow.get("env", {}).items()},
                 **{key: self.render(value) for key, value in step.get("env", {}).items()},
             }
-            result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
+            if step.get("uses") == "projectbluefin/actions/actions/find-alert-issue@v1":
+                with_inputs = {key: self.render(value) for key, value in step.get("with", {}).items()}
+                env.update({
+                    "GH_TOKEN": "fixture-only",
+                    "GH_REPO": "projectbluefin/fsdk-containers",
+                    "TITLE": with_inputs["title"],
+                    "AUTHOR": with_inputs.get("author", "github-actions[bot]"),
+                    "STATE": with_inputs.get("state", "all"),
+                })
+                find_shell = '''set -euo pipefail
+raw=$(gh api --paginate --slurp "repos/${GH_REPO}/issues?state=${STATE}&per_page=100")
+issue_num=$(jq -r --arg title "$TITLE" --arg author "$AUTHOR" '
+  [.[][] | select(.pull_request == null and .user.login == $author and .title == $title)]
+  | if length > 1 then error("Multiple alert issues match; refusing to select one")
+    else .[0].number // empty end' <<< "$raw")
+echo "issue_number=${issue_num:-}" >> "$GITHUB_OUTPUT"
+'''
+                result = subprocess.run(["bash", "-c", find_shell], env=env, text=True, capture_output=True)
+            else:
+                result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
             if result.returncode:
                 break
             if step.get("id") and output.exists():
@@ -197,12 +216,33 @@ class AlertRecoveryTests(unittest.TestCase):
     def test_cancelled_without_jobs_does_not_mutate_alert(self):
         self.event["conclusion"] = "cancelled"
         self.data["jobs"] = []
-        for issues in ([], [{"number": 336, "title": TITLE, "state": "closed"}]):
+        for issues in ([], [{"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}}]):
             with self.subTest(issues=issues):
                 self.data["issues"] = issues
                 code, calls = self.exercise()
                 self.assertEqual(code, 0)
                 self.assertFalse(any(call[:2] in (["issue", "create"], ["issue", "reopen"], ["issue", "edit"]) for call in calls))
+
+    def test_outsider_same_titled_issue_is_ignored_by_lookup(self):
+        self.event["conclusion"] = "failure"
+        self.data["issue_state"] = "CLOSED"
+        self.data["issues"] = [
+            {"number": 999, "title": TITLE, "state": "open", "user": {"login": "outsider"}},
+            {"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
+
+    def test_multiple_trusted_matches_still_fail_closed(self):
+        self.event["conclusion"] = "failure"
+        self.data["issues"] = [
+            {"number": 336, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}},
+            {"number": 600, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}},
+        ]
+        code, calls = self.exercise()
+        self.assertNotEqual(code, 0)
+        self.assertFalse(any(call[0] == "issue" for call in calls))
 
     def test_failure_without_jobs_still_creates_alert(self):
         self.event["conclusion"] = "failure"
