@@ -56,7 +56,9 @@ jobs:
 
       - name: Check for existing alert issue
         id: find
-        uses: projectbluefin/actions/actions/find-alert-issue@6f33e16bf3ba4e35d152b869777b5cea96951e2c # v1
+        # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
+        # Without this, every PR fails the audit from each v1 move until Renovate's next run.
+        uses: projectbluefin/actions/actions/find-alert-issue@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1 # zizmor: ignore[ref-version-mismatch]
         with:
           title: "[CI] ${{ github.event.workflow_run.name }} failed on main"
 

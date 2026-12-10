@@ -46,6 +46,14 @@ above an inline `# zizmor: ignore[rule]` at the finding. Never use line-number
 or whole-file exceptions: edits can shift the former and the latter hide new
 findings. Run with `--no-config` to check inline exceptions independently.
 
+The one shared exception is a first-party `projectbluefin/actions` pin such as
+`find-alert-issue` or `validate-renovate.yml`. That repository advances its
+managed `v1` tag on every merge, so the tag is ahead of the pin until Renovate's
+next digest update and `ref-version-mismatch` fires on an otherwise correct pin.
+Keep the full SHA and `# v1`, add `# zizmor: ignore[ref-version-mismatch]` on the
+same line, and state the reason in a comment above it. Every such pin carries
+the exception, so a `v1` move never reddens an unrelated PR.
+
 Both tables above are a gated inventory, not a summary.
 `tests/test_catalog_ci_inventory.py` fails if a file in
 `.github/workflows/` or a composite action in `.github/actions/` is not named

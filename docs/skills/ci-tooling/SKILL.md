@@ -93,16 +93,16 @@ version comment. A moving major tag can stop resolving to the pin and fail the a
 - uses: taiki-e/install-action@v2
 ```
 
-Copy current pins from [the workflows](../../../.github/workflows/), not these
-examples. Refresh matching examples when updating workflow pins.
+The exception is a first-party `projectbluefin/actions` `v1` pin, which keeps
+its full SHA and adds an inline `ref-version-mismatch` suppression with the
+reason above it: see [workflow-structure.md](references/workflow-structure.md).
+
+Copy pins from [the workflows](../../../.github/workflows/), not these examples; refresh the examples when a pin changes.
 
 ### Installing `just` — taiki-e/install-action, not snap/cargo/apt
 
-```yaml
-- uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2
-  with:
-    tool: just
-```
+Install `just` with `taiki-e/install-action` at its pinned SHA
+(`with: tool: just`), never snap, cargo, or apt.
 
 ### `sudo` scope
 
@@ -470,14 +470,13 @@ Workflow regression tests must match a discovery pattern in `image-catalog.yml`
 and the Justfile (for example, `test_catalog*.py`); `test_catalog_gate_coverage.py`
 rejects modules that no gate discovers.
 
-- [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment
+- [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment, or, for a first-party `projectbluefin/actions` `v1` pin, the inline `ref-version-mismatch` exception explained in [workflow-structure.md](references/workflow-structure.md)
 - [ ] Required checks run on every PR and `merge_group`; do not path-filter PRs.
   Keep filtered `push` triggers where appropriate. See [GitHub's merge group event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group).
 - [ ] `actionlint` passes (`actionlint` locally, or the `actionlint` workflow)
 - [ ] `Audit GitHub Actions` (zizmor) passes in CI, or run `zizmor --min-severity=medium --min-confidence=medium .` locally and with `--no-config`: fix findings or document an inline exception; never pin exceptions to lines or whole files.
 - [ ] `just verify` passes locally (or in CI) after workflow changes
 - [ ] `just changed-targets <base> HEAD` selects the targets you expect
-- [ ] No new mutable action refs introduced
 - [ ] No new secret name: automation writes go through Mergeraptor
 - [ ] `pip download --no-deps --require-hashes --only-binary=:all: -r .github/requirements/verify.txt -d <tmp>` yields only `.whl` files
 
