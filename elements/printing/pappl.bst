@@ -15,8 +15,9 @@ sources:
   ref: v1.4.13-0-g33e5c2fd340d4b65631e60df235ae744551df8d5
 # listener-pause.patch is the v1.4.x fix for michaelrsweet/pappl#457: v1.4.13
 # paused the listening sockets after every accepted client, so each new
-# connection waited for the 30-second poll timeout. Upstream commit b96c430,
-# released in v1.4.14. Drop the patch when this pin moves to v1.4.14 or later.
+# connection waited for the 30-second poll timeout. The fix is upstream commit
+# b96c430, not yet in a release (newest upstream tag is v1.4.13). Drop the patch
+# once a release containing b96c430 is pinned.
 - kind: patch_queue
   path: patches/printing/pappl
 
