@@ -1,7 +1,7 @@
 ---
 name: printing-base
-version: "1.8"
-last_updated: 2026-10-26
+version: "1.9"
+last_updated: 2026-12-09
 id: printing-base
 one_line_purpose: Build, publish, and consume the shared printing base (printing/base.bst) for the printer applications.
 entry_point: docs/skills/printing-base.md
@@ -98,8 +98,11 @@ install `avahi-daemon`.
 ## printing-base-devel bundle
 
 `.github/workflows/printing-base.yml` runs on push to `main`, nightly, and
-`workflow_dispatch`. It never runs on pull requests, where `just validate` only
-`bst show`s the elements. For each arch, `just printing-base-bundle` runs
+`workflow_dispatch`. It never runs on pull requests; instead, pull requests
+touching `printing_paths` in `elements/targets.json` build `printing/base.bst`
+(via `oci/printing-runtime-layer.bst`), `printing/foomatic-db.bst`, and
+`printing/mutool.bst` in `build.yml`'s `pr-build-printing` job under the
+required `PR builds` check. For each arch, `just printing-base-bundle` runs
 `bst build printing/base.bst printing/foomatic-db.bst` in a clean cache. That pulls whatever a
 configured remote serves and builds the rest. Only the artifacts that were
 built go into the bundle: an element is bundled when the cache holds a build
@@ -153,9 +156,13 @@ It is never runnable or a base layer, and has no catalog record.
 and D-Bus. The compose excludes devel/debug domains; `include/slim-printing.yml`
 applies its removals and filesystem gate before OCI assembly.
 
-`.github/workflows/printing-runtime-layer.yml` builds and smoke-tests pull requests
-on both native architectures with only `contents: read`: no login, push, signing
-or OIDC. Other events publish `ghcr.io/projectbluefin/printing-runtime-layer`:
+Pull requests touching `printing_paths` in `elements/targets.json` build and
+smoke-test `oci/printing-runtime-layer.bst` (alongside `printing/foomatic-db.bst`
+and `printing/mutool.bst`) on both native architectures in `build.yml`'s
+`pr-build-printing` job (aggregated into the required `PR builds` check) with
+only `contents: read`: no login, push, signing, or OIDC.
+`.github/workflows/printing-runtime-layer.yml` runs on push to `main`, nightly,
+and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-layer`:
 - Main publishes `<arch>-<full-key>` and the multi-arch `run-<run_id>` index.
 - Other dispatched refs publish `<arch>-test-<run_id>` and `test-<run_id>`.
 - Every publication also creates `<arch>-run-<run_id>` for same-run index inputs.

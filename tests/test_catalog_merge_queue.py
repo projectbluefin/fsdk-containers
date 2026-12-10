@@ -12,12 +12,13 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/build.yml"
 
 
-def enabled(condition, event, any_oci=True, vm_guest=True):
+def enabled(condition, event, any_oci=True, printing=True, vm_guest=True):
     """Evaluate the workflow's simple event and changed-target conditions."""
     expression = condition.replace("always()", "True")
     values = {
         "github.event_name": event,
         "needs.changed-targets.outputs.any_oci": str(any_oci).lower(),
+        "needs.changed-targets.outputs.printing": str(printing).lower(),
         "needs.changed-targets.outputs.vm_guest": str(vm_guest).lower(),
     }
     for name, value in values.items():
@@ -46,10 +47,15 @@ class MergeQueueTests(unittest.TestCase):
 
     def test_existing_event_job_selection(self):
         self.assertEqual({"validate", "changed-targets", "pr-build-oci",
-                          "pr-guest-contract", "pr-build-vm-guest", "pr-builds"},
+                          "pr-build-printing", "pr-guest-contract",
+                          "pr-build-vm-guest", "pr-builds"},
                          self.active_jobs("pull_request"))
         self.assertEqual({"validate", "changed-targets", "pr-builds"},
-                         self.active_jobs("pull_request", any_oci=False, vm_guest=False))
+                         self.active_jobs("pull_request", any_oci=False,
+                                          printing=False, vm_guest=False))
+        self.assertEqual({"validate", "changed-targets", "pr-build-printing", "pr-builds"},
+                         self.active_jobs("pull_request", any_oci=False,
+                                          printing=True, vm_guest=False))
         for event in ("push", "repository_dispatch", "workflow_dispatch"):
             with self.subTest(event=event):
                 self.assertEqual({"matrix", "oci-images", "vm-guest", "summary"},
@@ -62,6 +68,7 @@ class MergeQueueTests(unittest.TestCase):
         expected = {
             "CHANGED_TARGETS": "changed-targets",
             "OCI_BUILD": "pr-build-oci",
+            "PRINTING_BUILD": "pr-build-printing",
             "GUEST_CONTRACT": "pr-guest-contract",
             "VM_BUILD": "pr-build-vm-guest",
         }

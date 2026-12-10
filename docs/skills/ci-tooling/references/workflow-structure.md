@@ -10,11 +10,11 @@ other in the Actions UI:
 
 | File | Called by | Purpose |
 |---|---|---|
-| `build.yml` | GitHub triggers | `validate` + the pull-request build gate (`changed-targets`, `pr-guest-contract`, `pr-build-oci`, `pr-build-vm-guest`), `matrix` (resolves the OCI image list once), fans out one `oci-images.yml` call per image, calls `vm-guest.yml`, then a `summary` job |
+| `build.yml` | GitHub triggers | `validate` + the pull-request build gate (`changed-targets`, `pr-build-oci`, `pr-build-printing`, `pr-guest-contract`, `pr-build-vm-guest`, `pr-builds`), `matrix` (resolves the OCI image list once), fans out one `oci-images.yml` call per image, calls `vm-guest.yml`, then a `summary` job |
 | `oci-images.yml` | `build.yml` via `workflow_call`, `image` input | `build` + `manifest` jobs for exactly one OCI distroless image |
 | `vm-guest.yml` | `build.yml` via `workflow_call` | `guest-contract` job gating a `build` job (matrix arch) for the podman-vm guest disk lane |
 | `printing-base.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds `printing/base.bst` per arch from a clean cache and publishes its artifact closure as the signed `printing-base-devel` CAS bundle ([printing-base.md](../../printing-base.md)) |
-| `printing-runtime-layer.yml` | PR, push to `main`, nightly, dispatch | unprivileged native PR build/smoke; other events publish and sign the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
+| `printing-runtime-layer.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds, publishes, and signs the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
 | `.github/actions/apt-update` | `build.yml`, `vm-guest.yml`, `brew-nspawn.yml`, `printing-base.yml`, `printing-runtime-layer.yml`, and `.github/actions/vm-boot-test` | composite action: refresh Ubuntu package lists, retrying up to five times with 30 seconds between attempts |
 | `.github/actions/vm-boot-test` | `vm-guest.yml` and `build.yml` | composite action: install QEMU + UEFI firmware for one arch and run `tests/vm-boot.sh`, so the PR gate cannot drift from the release check |
 | `.github/actions/bst-cache-config` | `oci-images.yml`, `vm-guest.yml`, and `brew-nspawn.yml` | composite action: when `CASD_CLIENT_CERT`/`CASD_CLIENT_KEY` are set, adds `cache.projectbluefin.io:11002` via `BST_FLAGS=--config`; push only on main push/dispatch/schedule, else pull; no-op without them; excluded from PR jobs to keep mTLS key off PR runners (see SKILL.md "Slow elements, main-run concurrency, and the shared cache") |
@@ -55,8 +55,9 @@ Adding a workflow means adding its row in the same change.
 | Job | Trigger | Purpose |
 |---|---|---|
 | `validate` (`build.yml`) | `pull_request` only | `bst show` element graph resolution, no build |
-| `changed-targets` (`build.yml`) | `pull_request` only | `just changed-targets` against the merge base: which images and/or the VM guest this PR can break |
+| `changed-targets` (`build.yml`) | `pull_request` and `merge_group` | `just changed-targets` against the merge base: which OCI images, printing targets, and/or the VM guest this PR can break |
 | `pr-build-oci` (`build.yml`) | `pull_request`, affected images only | build + `just verify` per affected image per architecture. No login, push, sign, or attest step exists in this job |
+| `pr-build-printing` (`build.yml`) | `pull_request`, when printing is affected | build `oci/printing-runtime-layer.bst` (`printing/base.bst`, `pappl`, `pappl-retrofit`, `slim-printing` gate), `printing/foomatic-db.bst`, and `printing/mutool.bst`, plus offline runtime smoke tests per architecture. No login, push, sign, or OIDC permissions |
 | `pr-guest-contract` (`build.yml`) | `pull_request`, when the VM guest is affected | `just podman-vm-check`: unit tests for `donate-clanker-bootstrap.py` plus `tests/podman-vm-contract.sh`'s pin/shape assertions. No VM, no BuildStream |
 | `pr-build-vm-guest` (`build.yml`) | `pull_request`, when the VM guest is affected | build, checksum, and QEMU boot-test the guest disk. No release upload exists in this job |
 | `matrix` (`build.yml`) | not on `pull_request` | reads `elements/targets.json` (`just image-matrix`) once and optionally narrows it to a validated manual-dispatch image |
@@ -194,10 +195,11 @@ gate is scoped by path ownership declared in `elements/targets.json`:
 | `image_paths` | prefixes each image owns; touching one selects that image |
 | `shared_paths` | project-wide files (`project.conf`, `include/`, the FSDK junction, `Justfile`, workflows) — these select `canary_image` instead of all seven |
 | `canary_image` | the image every other image is carved from (`base`) |
+| `printing_paths` | selects the shared printing runtime layer + opt-in printing stacks build and smoke test |
 | `vm_guest_paths` | selects the VM guest build + boot test |
 
 `just changed-targets BASE HEAD` resolves them against the **merge base** and
-prints `{"oci_images":[...],"vm_guest":bool}`. Run it locally to predict what a
+prints `{"oci_images":[...],"printing":bool,"vm_guest":bool}`. Run it locally to predict what a
 branch will build. Add a new image's paths there in the same commit that adds
 it to `oci_images`, or its PRs will silently build nothing.
 

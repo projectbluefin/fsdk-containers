@@ -43,6 +43,21 @@
   ],
   "canary_image": "base",
 
+  "$comment_printing_paths": "The shared printing base and runtime layer (docs/skills/printing-base.md) are not distroless catalog OCI images and have their own publication workflows (`printing-base.yml` and `printing-runtime-layer.yml`), so they get their own path set. `pr-build-printing` builds `oci/printing-runtime-layer.bst` (which compiles `pappl`, `pappl-retrofit`, and the patched FSDK printing stack and runs the `slim-printing` gate), builds the opt-in printing stacks (`printing/foomatic-db.bst` and `printing/mutool.bst`), and smoke-tests the runtime layer under `PR builds` without registry or signing permissions.",
+  "printing_paths": [
+    "project.conf",
+    "Justfile",
+    "elements/printing/",
+    "elements/oci/printing-runtime-layer.bst",
+    "elements/base/",
+    "elements/freedesktop-sdk.bst",
+    "elements/gnome-build-meta.bst",
+    "elements/plugins/",
+    "include/aliases.yml",
+    "include/slim-printing.yml",
+    "patches/"
+  ],
+
   "$comment_vm_guest_paths": "The podman-vm guest disk (docs/skills/vm-podman-guest/SKILL.md) is not an OCI image and has its own build/boot-test/publish pipeline, so it gets its own path set. Its pull-request gate is a real build plus the QEMU boot test -- never a release upload. The set also owns the guest's own test assets, because `pr-guest-contract` is the ONLY job that runs tests/test_donate_clanker_bootstrap.py: without its path here a pull request editing just that module leaves vm_guest false, the job is skipped, and the module gates nothing. tests/test_catalog_gate_coverage.py's test_vm_guest_paths_select_every_module_its_job_runs enforces the linkage.",
   "vm_guest_paths": [
     "elements/podman-vm/",
