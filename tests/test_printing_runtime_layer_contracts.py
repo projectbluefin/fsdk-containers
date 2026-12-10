@@ -281,7 +281,7 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 self.assertIn(f"scripts/bst-key.sh {element}", body.group("body"))
                 self.assertNotIn("2>/dev/null", body.group("body"))
 
-    def _run_bst_key(self, failures):
+    def _run_bst_key(self, failures, success_stderr=""):
         script = ROOT / "scripts" / "bst-key.sh"
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -300,6 +300,9 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 "  exit 1\n"
                 "fi\n"
                 "printf '%064d\\n' 0\n"
+                'if [[ -n "${FAKE_JUST_SUCCESS_STDERR}" ]]; then\n'
+                '  printf \'%s\\n\' "${FAKE_JUST_SUCCESS_STDERR}" >&2\n'
+                "fi\n"
             )
             fake.chmod(0o755)
             env = dict(
@@ -307,6 +310,7 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 BST_KEY_RETRY_DELAYS="0 0",
                 FAKE_JUST_COUNT=str(counter),
                 FAKE_JUST_FAILURES=str(failures),
+                FAKE_JUST_SUCCESS_STDERR=success_stderr,
             )
             result = subprocess.run(
                 [str(script), "printing/base.bst"], env=env,
@@ -320,6 +324,16 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
         self.assertEqual(result.stdout, "0" * 64 + "\n")
         self.assertEqual(attempts, 3)
         self.assertIn("failed (attempt 1/3)", result.stderr)
+
+    def test_bst_key_keeps_a_stderr_warning_out_of_the_key(self):
+        """Only stdout can carry the key: a warning on stderr after it must not
+        make the helper retry, or fail, a lookup that already resolved."""
+        result, attempts = self._run_bst_key(
+            failures=0, success_stderr="WARNING: cache server is slow",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "0" * 64 + "\n")
+        self.assertEqual(attempts, 1)
 
     def test_bst_key_fails_loudly_after_the_last_attempt(self):
         """A failed resolution must not print an empty key with a success status."""
@@ -339,6 +353,7 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
         calls = self._run_script(recipe.group("body"), output_symlink=True,
                                  expect_failure=True)
         self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,9 @@
 # and pass bst's own output through on failure -- an empty key must fail the
 # caller, never look like a resolved one.
 #
+# stdout and stderr are captured separately: only stdout can carry the key, so
+# a warning bst writes to stderr after it cannot hide a resolved key.
+#
 # Usage: bst-key.sh <element>
 # BST_KEY_RETRY_DELAYS overrides the sleeps between attempts (default "15 30",
 # i.e. three attempts).
@@ -18,12 +21,14 @@ cd "$(dirname "$0")/.."
 
 read -r -a delays <<< "${BST_KEY_RETRY_DELAYS:-15 30}"
 attempts=$(( ${#delays[@]} + 1 ))
-log="$(mktemp)"
-trap 'rm -f "${log}"' EXIT
+stdout_log="$(mktemp)"
+stderr_log="$(mktemp)"
+trap 'rm -f "${stdout_log}" "${stderr_log}"' EXIT
 
 for (( attempt = 1; attempt <= attempts; attempt++ )); do
-    if just bst show --deps none --format '%{full-key}' "${element}" >"${log}" 2>&1; then
-        key="$(sed 's/\x1b\[[0-9;]*m//g' "${log}" | tail -n 1)"
+    if just bst show --deps none --format '%{full-key}' "${element}" \
+        >"${stdout_log}" 2>"${stderr_log}"; then
+        key="$(sed 's/\x1b\[[0-9;]*m//g' "${stdout_log}" | tail -n 1)"
         if [[ "${key}" =~ ^[0-9a-f]{64}$ ]]; then
             printf '%s\n' "${key}"
             exit 0
@@ -32,7 +37,8 @@ for (( attempt = 1; attempt <= attempts; attempt++ )); do
     else
         echo "WARN: bst show for ${element} failed (attempt ${attempt}/${attempts}):" >&2
     fi
-    sed 's/^/  /' "${log}" >&2
+    sed 's/\x1b\[[0-9;]*m//g; s/^/  /' "${stdout_log}" >&2
+    sed 's/\x1b\[[0-9;]*m//g; s/^/  /' "${stderr_log}" >&2
     if [[ "${attempt}" -lt "${attempts}" ]]; then
         sleep "${delays[$((attempt - 1))]}"
     fi
