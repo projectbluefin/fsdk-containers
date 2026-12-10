@@ -142,6 +142,8 @@ cache.projectbluefin.io; consumers pull it from there as usual.
 - `ghcr.io/projectbluefin/printing-base-devel:<arch>-<full-key>` and
   `<arch>-latest`, from `main` only. Any other ref pushes
   `<arch>-test-<run_id>`.
+- ghcr login and push are wrapped in `scripts/retry-backoff.sh`: a transient
+  registry 5xx (the #678 failure) must not fail an otherwise-good build.
 - Keyless cosign signature on the digest (GitHub OIDC).
 - `ghcr-cleanup.yml` keeps the newest 5 tagged bundles per arch.
 

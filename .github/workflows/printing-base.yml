@@ -101,8 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Build the bundle
         id: bundle
@@ -125,7 +125,9 @@ jobs:
           set -euo pipefail
           DIGEST=""
           for tag in ${TAGS}; do
-            podman push --digestfile digest.txt printing-base-devel:local "${BUNDLE_REPO}:${tag}"
+            # A transient ghcr.io 5xx (seen on #678) must not fail the build;
+            # re-pushing the same local tag is idempotent.
+            scripts/retry-backoff.sh podman push --digestfile digest.txt printing-base-devel:local "${BUNDLE_REPO}:${tag}"
             d="$(cat digest.txt)"
             if [[ -n "${DIGEST}" && "${d}" != "${DIGEST}" ]]; then
               echo "ERROR: ${BUNDLE_REPO}:${tag} pushed as ${d}, expected ${DIGEST}" >&2
