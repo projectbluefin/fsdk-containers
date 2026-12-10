@@ -114,12 +114,16 @@ without it, simultaneous failed runs can each observe no open issue and create
 duplicates. It searches all issue states and reapplies the `kind/bug` and
 `priority/critical-urgent` labels whenever it reopens the issue.
 
-The canonical alert lookup paginates the repository Issues API with `state=all`
-and matches the full title exactly, excluding pull requests. Do not take the
-first title-search result: search is fuzzy and may match an unrelated issue,
-and a fixed result limit can hide an older alert. API errors or multiple exact
-matches fail the workflow before any issue mutation; only a successful empty
-lookup permits creating a new alert.
+The canonical alert lookup delegates to
+`projectbluefin/actions/actions/find-alert-issue` (pinned by full commit SHA
+with `# v1`), which paginates the repository Issues API with `state=all` and
+matches both the full title and the creator (`github-actions[bot]`) exactly,
+excluding pull requests and issues opened by other accounts. Do not take the
+first title-search result or match on title alone: search is fuzzy and an
+outsider can open a same-titled issue to shadow or block alerting. API errors
+or multiple exact matches created by the trusted account fail the workflow
+before any issue mutation; only a successful empty lookup permits creating a
+new alert.
 
 `gh api` rejects combining `--slurp` with `--jq` or `--template`. Pipe the raw
 `--paginate --slurp` JSON into external `jq -r` under `set -euo pipefail` so

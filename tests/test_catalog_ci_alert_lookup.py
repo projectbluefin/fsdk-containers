@@ -87,7 +87,10 @@ class AlertLookupTests(unittest.TestCase):
         # The lookup itself (exact title, creator filter, refusal on two matches) is
         # tested in projectbluefin/actions; here we pin the wiring.
         lookup = next(step for step in self.steps if step.get("id") == "find")
-        self.assertTrue(lookup["uses"].startswith("projectbluefin/actions/actions/find-alert-issue@"))
+        self.assertRegex(
+            lookup["uses"],
+            r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
+        )
         self.assertNotIn("run", lookup)
         self.assertEqual(lookup["with"], {"title": "[CI] ${{ github.event.workflow_run.name }} failed on main"})
         alert = next(step for step in self.steps if step["name"] == "Create or reopen alert issue")

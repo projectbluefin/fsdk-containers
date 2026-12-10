@@ -103,7 +103,11 @@ class AlertRecoveryTests(unittest.TestCase):
 
     def find_alert_issue(self, step):
         """Stand in for projectbluefin/actions find-alert-issue, which is tested in its own repository."""
-        self.assertTrue(step["uses"].startswith("projectbluefin/actions/actions/find-alert-issue@"), step["uses"])
+        self.assertRegex(
+            step["uses"],
+            r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
+            step["uses"],
+        )
         title = self.render(step["with"]["title"])
         author = step["with"].get("author", "github-actions[bot]")
         matches = [issue["number"] for issue in self.data["issues"]
@@ -250,6 +254,18 @@ class AlertRecoveryTests(unittest.TestCase):
         code, calls = self.exercise()
         self.assertEqual(code, 0)
         self.assertEqual(len([call for call in calls if call[:2] == ["issue", "create"]]), 1)
+        self.assertFalse(any("999" in call for call in calls))
+
+    def test_strangers_issue_does_not_shadow_closed_alert(self):
+        self.event["conclusion"] = "failure"
+        self.data["issue_state"] = "CLOSED"
+        self.data["issues"] = [
+            {"number": 999, "title": TITLE, "state": "open", "user": {"login": "someone-else"}},
+            {"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
         self.assertFalse(any("999" in call for call in calls))
 
     def test_success_without_alert_does_not_create_one(self):
