@@ -93,6 +93,14 @@ version comment. A moving major tag can stop resolving to the pin and fail the a
 - uses: taiki-e/install-action@v2
 ```
 
+The one exception is a first-party `projectbluefin/actions` pin. That repository
+advances its managed `v1` tag on every merge, so the tag is ahead of the pin
+until Renovate's next digest update. Keep the full SHA and `# v1`, and add
+`# zizmor: ignore[ref-version-mismatch]` on the same line with the reason in a
+comment above it — every such pin carries it, so a tag move in that repository
+does not redden an unrelated PR. The other first-party pin is the precedent:
+[`validate-renovate.yml`](../../../.github/workflows/validate-renovate.yml).
+
 Copy current pins from [the workflows](../../../.github/workflows/), not these
 examples. Refresh matching examples when updating workflow pins.
 
@@ -470,7 +478,7 @@ Workflow regression tests must match a discovery pattern in `image-catalog.yml`
 and the Justfile (for example, `test_catalog*.py`); `test_catalog_gate_coverage.py`
 rejects modules that no gate discovers.
 
-- [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment
+- [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment, or, for a first-party `projectbluefin/actions` `v1` pin, the inline `ref-version-mismatch` exception explained above
 - [ ] Required checks run on every PR and `merge_group`; do not path-filter PRs.
   Keep filtered `push` triggers where appropriate. See [GitHub's merge group event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group).
 - [ ] `actionlint` passes (`actionlint` locally, or the `actionlint` workflow)
