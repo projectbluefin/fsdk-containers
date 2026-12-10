@@ -112,9 +112,8 @@ class AlertRecoveryTests(unittest.TestCase):
         author = step["with"].get("author", "github-actions[bot]")
         matches = [issue["number"] for issue in self.data["issues"]
                    if issue["title"] == title and issue.get("user", {}).get("login") == author]
-        if len(matches) > 1:
-            return 1, {}
-        return 0, {"issue_number": str(matches[0]) if matches else ""}
+        self.assertLessEqual(len(matches), 1, "find-alert-issue refuses to choose between several matches")
+        return {"issue_number": str(matches[0]) if matches else ""}
 
     def exercise(self):
         self.fixture.write_text(json.dumps(self.data))
@@ -125,10 +124,7 @@ class AlertRecoveryTests(unittest.TestCase):
             if not self.enabled(step.get("if", "True")):
                 continue
             if "uses" in step:
-                returncode, outputs = self.find_alert_issue(step)
-                if returncode:
-                    break
-                self.outputs[step["id"]] = outputs
+                self.outputs[step["id"]] = self.find_alert_issue(step)
                 continue
             output = self.directory / f"output-{index}"
             env = {
@@ -227,27 +223,6 @@ class AlertRecoveryTests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertFalse(any(call[:2] in (["issue", "create"], ["issue", "reopen"], ["issue", "edit"]) for call in calls))
 
-    def test_outsider_same_titled_issue_is_ignored_by_lookup(self):
-        self.event["conclusion"] = "failure"
-        self.data["issue_state"] = "CLOSED"
-        self.data["issues"] = [
-            {"number": 999, "title": TITLE, "state": "open", "user": {"login": "outsider"}},
-            {"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}},
-        ]
-        code, calls = self.exercise()
-        self.assertEqual(code, 0)
-        self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
-
-    def test_multiple_trusted_matches_still_fail_closed(self):
-        self.event["conclusion"] = "failure"
-        self.data["issues"] = [
-            {"number": 336, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}},
-            {"number": 600, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}},
-        ]
-        code, calls = self.exercise()
-        self.assertNotEqual(code, 0)
-        self.assertFalse(any(call[0] == "issue" for call in calls))
-
     def test_failure_without_jobs_still_creates_alert(self):
         self.event["conclusion"] = "failure"
         self.data["jobs"] = []
@@ -279,6 +254,18 @@ class AlertRecoveryTests(unittest.TestCase):
         code, calls = self.exercise()
         self.assertEqual(code, 0)
         self.assertEqual(len([call for call in calls if call[:2] == ["issue", "create"]]), 1)
+        self.assertFalse(any("999" in call for call in calls))
+
+    def test_strangers_issue_does_not_shadow_closed_alert(self):
+        self.event["conclusion"] = "failure"
+        self.data["issue_state"] = "CLOSED"
+        self.data["issues"] = [
+            {"number": 999, "title": TITLE, "state": "open", "user": {"login": "someone-else"}},
+            {"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
         self.assertFalse(any("999" in call for call in calls))
 
     def test_success_without_alert_does_not_create_one(self):

@@ -115,16 +115,14 @@ duplicates. It searches all issue states and reapplies the `kind/bug` and
 
 The canonical alert lookup delegates to
 `projectbluefin/actions/actions/find-alert-issue` (pinned by full commit SHA
-with `# v1 # zizmor: ignore[ref-version-mismatch]`, matching
-`validate-renovate.yml` so a moving `v1` tag in `projectbluefin/actions` does
-not fail unrelated PRs before Renovate updates the pin), which paginates the
-repository Issues API with `state=all` and matches both the full title and the
-creator (`github-actions[bot]`) exactly, excluding pull requests and issues
-opened by other accounts. Do not take the first title-search result or match
-on title alone: search is fuzzy and an outsider can open a same-titled issue to
-shadow or block alerting. API errors or multiple exact matches created by the
-trusted account fail the workflow before any issue mutation; only a successful
-empty lookup permits creating a new alert.
+with `# v1`), which paginates the repository Issues API with `state=all` and
+matches both the full title and the creator (`github-actions[bot]`) exactly,
+excluding pull requests and issues opened by other accounts. Do not take the
+first title-search result or match on title alone: search is fuzzy and an
+outsider can open a same-titled issue to shadow or block alerting. API errors
+or multiple exact matches created by the trusted account fail the workflow
+before any issue mutation; only a successful empty lookup permits creating a
+new alert.
 
 `gh api` rejects combining `--slurp` with `--jq` or `--template`. Pipe the raw
 `--paginate --slurp` JSON into external `jq -r` under `set -euo pipefail` so
