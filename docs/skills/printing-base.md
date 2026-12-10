@@ -189,9 +189,15 @@ and no pull-request job builds them: run
 `just bst build printing/foomatic-db.bst printing/mutool.bst` locally before
 moving their refs.
 
-`just printing-runtime-layer-key` prints the host-arch key;
-`just build-printing-runtime-layer` builds and checks out to `.build-out`, refusing
-symlink outputs. It uses the devel bundle's source-cache stall workarounds.
+`just printing-runtime-layer-key` (and `just printing-base-key`) prints the
+host-arch key through `scripts/bst-key.sh`. That helper retries a `bst show`
+whose junction fetch fails -- `--network-retries` does not cover those -- and
+prints bst's own error before exiting non-zero, so a failed resolution can never
+reach the workflow as an empty key. It reads the key from bst's stdout only, so
+a warning on stderr after the key cannot hide a resolved lookup.
+`just build-printing-runtime-layer` builds and checks out to `.build-out`,
+refusing symlink outputs. It uses the devel bundle's source-cache stall
+workarounds.
 
 **Consumer wiring.** `parent.image` is a verified OCI layout; `layer` is the
 **full final rootfs**, not an app-only subset. FSDK's `build-oci` diff builder skips
