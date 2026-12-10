@@ -814,11 +814,12 @@ publish-podman-vm:
 # their BuildStream cache with them (docs/skills/printing-base.md). This is
 # build-time only: a cache fragment, never a runnable image, never a base layer.
 
-# Print the full cache key of printing/base.bst for the host architecture
-# (the `bst` wrapper forces --colors, so strip the escape codes).
+# Print the full cache key of printing/base.bst for the host architecture.
+# scripts/bst-key.sh strips the wrapper's colors, retries a transient junction
+# fetch, and fails with bst's own error instead of printing an empty key.
 [group('printing')]
 printing-base-key:
-    @just bst show --deps none --format '%{full-key}' printing/base.bst 2>/dev/null | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g'
+    @scripts/bst-key.sh printing/base.bst
 
 # Host-side unit tests for scripts/printing_base_bundle.py, which picks the
 # refs and CAS objects the bundle ships. Runs before the multi-hour build so a
@@ -887,9 +888,11 @@ printing-base-bundle TAG: printing-base-check
 # oci/printing-runtime-layer.bst builds the shared OCI base layer.
 
 # Print the full cache key of oci/printing-runtime-layer.bst for host arch.
+# scripts/bst-key.sh strips the wrapper's colors, retries a transient junction
+# fetch, and fails with bst's own error instead of printing an empty key.
 [group('printing')]
 printing-runtime-layer-key:
-    @just bst show --deps none --format '%{full-key}' oci/printing-runtime-layer.bst 2>/dev/null | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g'
+    @scripts/bst-key.sh oci/printing-runtime-layer.bst
 
 # Build oci/printing-runtime-layer.bst and check out to owned .build-out scratch.
 # Output is strictly restricted to owned .build-out; rejects symlinks to prevent

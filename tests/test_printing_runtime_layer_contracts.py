@@ -265,6 +265,71 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 ])
 
 
+    def test_key_recipes_use_the_shared_retrying_helper(self):
+        """Both key recipes must delegate, so neither can mask a failed bst show."""
+        content = JUSTFILE.read_text()
+        for recipe, element in (
+            ("printing-base-key", "printing/base.bst"),
+            ("printing-runtime-layer-key", "oci/printing-runtime-layer.bst"),
+        ):
+            with self.subTest(recipe=recipe):
+                body = re.search(
+                    rf"^{re.escape(recipe)}:\n(?P<body>(?:[ \t]+[^\n]*(?:\n|$)|\n)+)",
+                    content, re.MULTILINE | re.DOTALL,
+                )
+                self.assertIsNotNone(body)
+                self.assertIn(f"scripts/bst-key.sh {element}", body.group("body"))
+                self.assertNotIn("2>/dev/null", body.group("body"))
+
+    def _run_bst_key(self, failures):
+        script = ROOT / "scripts" / "bst-key.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "bin"
+            binary.mkdir()
+            counter = work / "count"
+            counter.write_text("0")
+            fake = binary / "just"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'n=$(( $(cat "${FAKE_JUST_COUNT}") + 1 ))\n'
+                'printf \'%s\\n\' "${n}" > "${FAKE_JUST_COUNT}"\n'
+                'if [[ "${n}" -le "${FAKE_JUST_FAILURES}" ]]; then\n'
+                "  echo 'ERROR: junction fetch timed out' >&2\n"
+                "  exit 1\n"
+                "fi\n"
+                "printf '%064d\\n' 0\n"
+            )
+            fake.chmod(0o755)
+            env = dict(
+                os.environ, PATH=f"{binary}:{os.environ['PATH']}",
+                BST_KEY_RETRY_DELAYS="0 0",
+                FAKE_JUST_COUNT=str(counter),
+                FAKE_JUST_FAILURES=str(failures),
+            )
+            result = subprocess.run(
+                [str(script), "printing/base.bst"], env=env,
+                capture_output=True, text=True,
+            )
+            return result, int(counter.read_text().strip())
+
+    def test_bst_key_retries_a_transient_failure(self):
+        result, attempts = self._run_bst_key(failures=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "0" * 64 + "\n")
+        self.assertEqual(attempts, 3)
+        self.assertIn("failed (attempt 1/3)", result.stderr)
+
+    def test_bst_key_fails_loudly_after_the_last_attempt(self):
+        """A failed resolution must not print an empty key with a success status."""
+        result, attempts = self._run_bst_key(failures=99)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(attempts, 3)
+        self.assertIn("junction fetch timed out", result.stderr)
+        self.assertIn("has no full key after 3 attempts", result.stderr)
+
     def test_build_recipe_rejects_symlink_without_touching_target(self):
         content = JUSTFILE.read_text()
         recipe = re.search(
@@ -274,7 +339,6 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
         calls = self._run_script(recipe.group("body"), output_symlink=True,
                                  expect_failure=True)
         self.assertEqual(calls, [])
-
 
 if __name__ == "__main__":
     unittest.main()
