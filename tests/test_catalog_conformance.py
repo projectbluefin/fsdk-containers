@@ -412,6 +412,27 @@ class PathOwnershipTests(unittest.TestCase):
             f"elements/targets.json: {unowned}",
         )
 
+    def test_printing_paths_keep_the_paths_the_old_pr_trigger_watched(self):
+        """The old `pull_request` trigger watched the runtime-layer workflow
+        and the apt-update action; a change to either must still select the
+        printing PR build (#669)."""
+        prefixes = TARGETS["printing_paths"]
+
+        def matches(path: str) -> bool:
+            return any(
+                path.startswith(p) if p.endswith("/") else path == p
+                for p in prefixes
+            )
+
+        for path in (
+            ".github/workflows/printing-runtime-layer.yml",
+            ".github/actions/apt-update/action.yml",
+        ):
+            self.assertTrue(
+                matches(path),
+                f"{path} does not trigger the printing PR build",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
