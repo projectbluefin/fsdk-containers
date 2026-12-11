@@ -63,17 +63,6 @@ dependencies; on merge groups the builds are skipped, so the PR run is the
 actual build gate. A maintainer must configure this check as required. Printing
 is gated via `pr-build-printing`; the separate brew nspawn workflow is excluded.
 
-### Retrying transient registry publishing failures
-
-For shared printing image publication, wrap registry logins, pushes, digest
-copies, and multi-architecture index creation with
-`scripts/retry-backoff.sh`. Run each login through `sh -c` so its password
-pipeline is retried as one command. Keep the helper directly around each
-operation so a retry repeats only that operation. Workflow tests should assert
-that each publishing operation uses the helper. Tests that execute workflow
-snippets from a temporary directory need a passthrough helper at the expected
-relative path, or the command fails before reaching the mocked registry tool.
-
 ### Prow reviewer-request failures are not build failures
 
 If `prow / prow` fails with `could not request reviewers` and HTTP 422
@@ -506,5 +495,6 @@ any batching of the publish path must loop `oras`/`cosign` in shell instead
 
 ## Reference material
 
+- [`references/retrying-registry-publishing.md`](references/retrying-registry-publishing.md) — Retry transient errors while publishing shared registry artifacts.
 - [`references/workflow-structure.md`](references/workflow-structure.md) — CI Tooling — Workflow Structure
 - [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations
