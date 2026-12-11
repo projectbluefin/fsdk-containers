@@ -24,6 +24,12 @@ class OciImagesRetryTest(unittest.TestCase):
             WORKFLOW,
             r'RETRY_DELAYS="10 20 40" scripts/retry-backoff\.sh skopeo inspect --no-tags')
 
+    def test_every_cosign_sign_is_retried(self):
+        signs = [l for l in WORKFLOW.splitlines() if "cosign sign" in l]
+        self.assertGreaterEqual(len(signs), 2)
+        for line in signs:
+            self.assertIn("scripts/retry-backoff.sh cosign sign", line, line)
+
     def test_helper_backoff(self):
         text = HELPER.read_text()
         self.assertIn("15 30 60 120", text)
