@@ -10,11 +10,11 @@ total=$(( ${#delays[@]} + 1 ))
 until "$@"; do
   rc=$?
   if [ "${attempt}" -ge "${total}" ]; then
-    echo "::error::command failed after ${total} attempts: $1"
+    echo "::error::command failed after ${total} attempts: $1" >&2
     exit "${rc}"
   fi
   delay="${delays[$((attempt - 1))]}"
-  echo "::warning::attempt ${attempt}/${total} failed (exit ${rc}); retrying in ${delay}s"
+  echo "::warning::attempt ${attempt}/${total} failed (exit ${rc}); retrying in ${delay}s" >&2
   sleep "${delay}"
   attempt=$((attempt + 1))
 done

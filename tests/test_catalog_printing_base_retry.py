@@ -133,6 +133,13 @@ class PrintingBaseRetryTest(unittest.TestCase):
         self.assertEqual(len(sign_calls), 3)
         self.assertEqual(len(verify_calls), 3)
         self.assertIn(f"DIGEST={DIGEST}\n", gh_env)
+        # Verify retry annotations are written to stderr so `>/dev/null` on
+        # `cosign verify` does not discard them.
+        self.assertEqual(
+            result.stderr.count("::warning::attempt 1/5 failed (exit 1); retrying in 0s"),
+            2,
+            result.stderr,
+        )
 
     def test_persistent_cosign_sign_failure_fails_closed(self):
         result, calls, gh_env = self._run_push_and_sign(sign_failures=10)
@@ -140,6 +147,20 @@ class PrintingBaseRetryTest(unittest.TestCase):
         sign_calls = [c for c in calls if c.startswith("cosign sign ")]
         self.assertEqual(len(sign_calls), 5)
         self.assertEqual(gh_env, "")
+        self.assertIn(
+            "::error::command failed after 5 attempts: cosign",
+            result.stderr,
+        )
+
+    def test_persistent_cosign_verify_failure_emits_error_to_stderr(self):
+        result, calls, _ = self._run_push_and_sign(verify_failures=10)
+        self.assertNotEqual(result.returncode, 0)
+        verify_calls = [c for c in calls if c.startswith("cosign verify ")]
+        self.assertEqual(len(verify_calls), 5)
+        self.assertIn(
+            "::error::command failed after 5 attempts: cosign",
+            result.stderr,
+        )
 
 
 if __name__ == "__main__":
