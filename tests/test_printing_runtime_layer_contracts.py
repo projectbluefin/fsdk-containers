@@ -49,6 +49,11 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 (work / ".build-out").mkdir()
                 (work / ".build-out/stale").write_text("old output")
             binary.mkdir()
+            # Workflow steps call this helper; run the command once without sleeping.
+            retry = work / "scripts" / "retry-backoff.sh"
+            retry.parent.mkdir()
+            retry.write_text('#!/bin/bash\nexec "$@"\n')
+            retry.chmod(0o755)
             home = work / "home"
             (home / ".docker").mkdir(parents=True)
             (home / ".docker/config.json").write_text('{"auths": {}}')

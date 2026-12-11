@@ -1,7 +1,7 @@
 ---
 name: ci-tooling
-version: "1.8"
-last_updated: 2026-12-09
+version: "1.9"
+last_updated: 2026-12-11
 id: ci-tooling
 one_line_purpose: Write and debug the GitHub Actions workflows that build and publish images.
 entry_point: docs/skills/ci-tooling/SKILL.md
@@ -495,5 +495,6 @@ any batching of the publish path must loop `oras`/`cosign` in shell instead
 
 ## Reference material
 
+- [`references/retrying-registry-publishing.md`](references/retrying-registry-publishing.md) — Retry transient errors while publishing shared registry artifacts.
 - [`references/workflow-structure.md`](references/workflow-structure.md) — CI Tooling — Workflow Structure
 - [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations
