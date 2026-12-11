@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09",
+  "generated_at": "2026-12-11",
   "schema_version": "1.0",
   "skills": [
     {
@@ -165,8 +165,8 @@
         "attestation"
       ],
       "description": "CI workflow conventions for fsdk-containers. Use when writing or editing .github/workflows/*.yml, debugging a failing build job, adding a new CI step, or checking a change against the org-wide CI job budget.",
-      "version": "1.8",
-      "last_updated": "2026-12-09",
+      "version": "1.9",
+      "last_updated": "2026-12-11",
       "doc_type": "reference"
     },
     {

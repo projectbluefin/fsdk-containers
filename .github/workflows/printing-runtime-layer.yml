@@ -90,8 +90,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Build the shared printing runtime layer
         run: just build-printing-runtime-layer
@@ -115,14 +115,14 @@ jobs:
               if [[ "${tag}" == "${KEY_TAG}" ]]; then
                 continue
               fi
-              skopeo copy --authfile "${AUTH}" --preserve-digests "docker://${LAYER_REPO}@${DIGEST}" "docker://${LAYER_REPO}:${tag}"
+              scripts/retry-backoff.sh skopeo copy --authfile "${AUTH}" --preserve-digests "docker://${LAYER_REPO}@${DIGEST}" "docker://${LAYER_REPO}:${tag}"
               echo "==> copied ${LAYER_REPO}@${DIGEST} -> ${LAYER_REPO}:${tag}"
             done
           else
             IMAGE_ID="$(podman pull -q oci:.build-out)"
             FIRST_TAG=""
             for tag in ${TAGS}; do
-              podman push "${IMAGE_ID}" "${LAYER_REPO}:${tag}"
+              scripts/retry-backoff.sh podman push "${IMAGE_ID}" "${LAYER_REPO}:${tag}"
               echo "==> pushed ${LAYER_REPO}:${tag}"
               if [[ -z "${FIRST_TAG}" ]]; then
                 FIRST_TAG="${tag}"
@@ -161,8 +161,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Assemble multi-arch index, sign, and verify
         env:
@@ -178,7 +178,7 @@ jobs:
           # Always assemble from immutable same-run architecture tags, never stale mutable aliases
           DIGEST=""
           for tag in ${TAGS}; do
-            docker buildx imagetools create -t "${LAYER_REPO}:${tag}" \
+            scripts/retry-backoff.sh docker buildx imagetools create -t "${LAYER_REPO}:${tag}" \
               --annotation "index:org.opencontainers.image.ref.name=${LAYER_REPO}:${tag}" \
               "${LAYER_REPO}:x86_64-run-${RUN_ID}" "${LAYER_REPO}:aarch64-run-${RUN_ID}"
             d="$(skopeo inspect --authfile "${HOME}/.docker/config.json" "docker://${LAYER_REPO}:${tag}" | jq -r '.Digest')"

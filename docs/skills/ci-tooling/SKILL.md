@@ -1,7 +1,7 @@
 ---
 name: ci-tooling
-version: "1.8"
-last_updated: 2026-12-09
+version: "1.9"
+last_updated: 2026-12-11
 id: ci-tooling
 one_line_purpose: Write and debug the GitHub Actions workflows that build and publish images.
 entry_point: docs/skills/ci-tooling/SKILL.md
@@ -62,6 +62,17 @@ one stable check. It accepts skipped builds but fails on failed or cancelled
 dependencies; on merge groups the builds are skipped, so the PR run is the
 actual build gate. A maintainer must configure this check as required. Printing
 is gated via `pr-build-printing`; the separate brew nspawn workflow is excluded.
+
+### Retrying transient registry publishing failures
+
+For shared printing image publication, wrap registry logins, pushes, digest
+copies, and multi-architecture index creation with
+`scripts/retry-backoff.sh`. Run each login through `sh -c` so its password
+pipeline is retried as one command. Keep the helper directly around each
+operation so a retry repeats only that operation. Workflow tests should assert
+that each publishing operation uses the helper. Tests that execute workflow
+snippets from a temporary directory need a passthrough helper at the expected
+relative path, or the command fails before reaching the mocked registry tool.
 
 ### Prow reviewer-request failures are not build failures
 
