@@ -12,7 +12,7 @@ sources:
   # against https://nodejs.org/dist/vX.Y.Z/SHASUMS256.txt.
 - kind: tar
   url: https://nodejs.org/dist/v%{node_version}/node-v%{node_version}.tar.gz
-  ref: 1e922b2dfe8f04a58e8af7c1f77caf0e346a5095a9f84a928c8a10cbfcb91c0e
+  ref: 8f9969be7f77b5814ac1981cd1f1c1b5bb1dce45f48f9d7632670f41611c648c
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
