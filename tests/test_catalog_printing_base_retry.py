@@ -1,23 +1,145 @@
-"""Pin that printing-base.yml rides out a short ghcr.io outage (#678)."""
+"""Pin that printing-base.yml rides out short ghcr.io and Sigstore outages (#678)."""
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = (ROOT / ".github/workflows/printing-base.yml").read_text()
+WORKFLOW_PATH = ROOT / ".github/workflows/printing-base.yml"
+WORKFLOW = WORKFLOW_PATH.read_text()
+HELPER = ROOT / "scripts/retry-backoff.sh"
+DIGEST = "sha256:" + "a" * 64
 
 
 class PrintingBaseRetryTest(unittest.TestCase):
+    @staticmethod
+    def _command_lines(needle):
+        return [
+            line for line in WORKFLOW.splitlines()
+            if needle in line and not line.lstrip().startswith("#")
+        ]
+
     def test_every_login_is_retried(self):
-        logins = [l for l in WORKFLOW.splitlines() if "podman login ghcr.io" in l]
+        logins = self._command_lines("podman login ghcr.io")
         self.assertGreaterEqual(len(logins), 2)
         for line in logins:
             self.assertIn("scripts/retry-backoff.sh", line, line)
 
     def test_push_is_retried(self):
-        pushes = [l for l in WORKFLOW.splitlines() if "podman push" in l]
+        pushes = self._command_lines("podman push")
         self.assertTrue(pushes, "no podman push found in printing-base.yml")
         for line in pushes:
             self.assertIn("scripts/retry-backoff.sh", line, line)
+
+    def test_cosign_sign_is_retried(self):
+        signs = self._command_lines("cosign sign")
+        self.assertTrue(signs, "no cosign sign found in printing-base.yml")
+        for line in signs:
+            self.assertIn("scripts/retry-backoff.sh", line, line)
+
+    def test_cosign_verify_is_retried(self):
+        verifies = self._command_lines("cosign verify")
+        self.assertTrue(verifies, "no cosign verify found in printing-base.yml")
+        for line in verifies:
+            self.assertIn("scripts/retry-backoff.sh", line, line)
+
+    def _run_push_and_sign(self, sign_failures=0, verify_failures=0):
+        data = yaml.safe_load(WORKFLOW)
+        step = next(
+            s for s in data["jobs"]["bundle"]["steps"]
+            if s.get("name") == "Push and sign"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work = Path(tmpdir)
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            retry_dst = work / "scripts" / "retry-backoff.sh"
+            retry_dst.parent.mkdir()
+            shutil.copy2(HELPER, retry_dst)
+
+            calls = work / "calls.log"
+            calls.write_text("")
+            gh_env = work / "github_env"
+            gh_env.write_text("")
+
+            podman = bin_dir / "podman"
+            podman.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'echo "podman $*" >> "$CALLS"\n'
+                'if [[ "$1" == push && "$2" == --digestfile ]]; then\n'
+                '  printf "%s\\n" "$STUB_DIGEST" > "$3"\n'
+                "fi\n"
+            )
+            podman.chmod(0o755)
+
+            cosign = bin_dir / "cosign"
+            cosign.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'sub="$1"\n'
+                'echo "cosign $*" >> "$CALLS"\n'
+                'count_file="$STATE_DIR/$sub"\n'
+                "count=0\n"
+                '[[ ! -f "$count_file" ]] || read -r count < "$count_file"\n'
+                "count=$((count + 1))\n"
+                'echo "$count" > "$count_file"\n'
+                'if [[ "$sub" == sign && "$count" -le "$SIGN_FAILURES" ]]; then\n'
+                '  echo "rekor 500 on sign attempt $count" >&2\n'
+                "  exit 1\n"
+                "fi\n"
+                'if [[ "$sub" == verify && "$count" -le "$VERIFY_FAILURES" ]]; then\n'
+                '  echo "transient verify failure on attempt $count" >&2\n'
+                "  exit 1\n"
+                "fi\n"
+            )
+            cosign.chmod(0o755)
+
+            state_dir = work / "state"
+            state_dir.mkdir()
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "BUNDLE_REPO": "ghcr.io/example/printing-base-devel",
+                "TAGS": "x86_64-key x86_64-latest",
+                "GITHUB_ENV": str(gh_env),
+                "RETRY_DELAYS": "0 0 0 0",
+                "CALLS": str(calls),
+                "STATE_DIR": str(state_dir),
+                "STUB_DIGEST": DIGEST,
+                "SIGN_FAILURES": str(sign_failures),
+                "VERIFY_FAILURES": str(verify_failures),
+            }
+            result = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                cwd=work,
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            return result, calls.read_text().splitlines(), gh_env.read_text()
+
+    def test_transient_cosign_failures_recover(self):
+        result, calls, gh_env = self._run_push_and_sign(
+            sign_failures=2, verify_failures=1
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sign_calls = [c for c in calls if c.startswith("cosign sign ")]
+        verify_calls = [c for c in calls if c.startswith("cosign verify ")]
+        self.assertEqual(len(sign_calls), 3)
+        self.assertEqual(len(verify_calls), 3)
+        self.assertIn(f"DIGEST={DIGEST}\n", gh_env)
+
+    def test_persistent_cosign_sign_failure_fails_closed(self):
+        result, calls, gh_env = self._run_push_and_sign(sign_failures=10)
+        self.assertNotEqual(result.returncode, 0)
+        sign_calls = [c for c in calls if c.startswith("cosign sign ")]
+        self.assertEqual(len(sign_calls), 5)
+        self.assertEqual(gh_env, "")
 
 
 if __name__ == "__main__":

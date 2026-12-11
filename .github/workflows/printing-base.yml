@@ -137,9 +137,12 @@ jobs:
             echo "==> pushed ${BUNDLE_REPO}:${tag} (${DIGEST})"
           done
           # Every tag names the same digest; one keyless signature covers all.
-          cosign sign -y "${BUNDLE_REPO}@${DIGEST}"
+          # A transient Sigstore (Rekor/Fulcio 5xx, seen on #678) or ghcr.io
+          # blip must not fail the build; keyless cosign sign uses fresh
+          # ephemeral keys and cosign verify is read-only.
+          scripts/retry-backoff.sh cosign sign -y "${BUNDLE_REPO}@${DIGEST}"
           for tag in ${TAGS}; do
-            cosign verify \
+            scripts/retry-backoff.sh cosign verify \
               --certificate-identity-regexp '^https://github.com/projectbluefin/fsdk-containers/.github/workflows/' \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               "${BUNDLE_REPO}:${tag}" >/dev/null
