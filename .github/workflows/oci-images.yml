@@ -242,7 +242,10 @@ jobs:
               echo "second_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
               echo "second_tag=${t}" >> "$GITHUB_OUTPUT"
             fi
-            cosign sign -y "${REPO}@${DIGEST}"
+            # Rekor (rekor.sigstore.dev) returns 500/502 during short outages and
+            # cosign gives up after 2 quick attempts; back off and retry so a blip
+            # does not fail the publish (#336).
+            RETRY_DELAYS="30 60 120 240" scripts/retry-backoff.sh cosign sign -y "${REPO}@${DIGEST}"
             echo "==> Attaching SBOM ${SBOM_FILE} to ${REPO}@${DIGEST}..."
 
             SBOM_REF=$(oras attach \
@@ -260,7 +263,7 @@ jobs:
             fi
             SBOM_DIGEST="${SBOM_REF#*@}"
             echo "==> Signing SBOM artifact ${REPO}@${SBOM_DIGEST}..."
-            cosign sign -y "${REPO}@${SBOM_DIGEST}"
+            RETRY_DELAYS="30 60 120 240" scripts/retry-backoff.sh cosign sign -y "${REPO}@${SBOM_DIGEST}"
           done
 
       - name: Generate GitHub artifact attestation
