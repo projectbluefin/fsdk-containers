@@ -142,8 +142,11 @@ cache.projectbluefin.io; consumers pull it from there as usual.
 - `ghcr.io/projectbluefin/printing-base-devel:<arch>-<full-key>` and
   `<arch>-latest`, from `main` only. Any other ref pushes
   `<arch>-test-<run_id>`.
-- ghcr login and push are wrapped in `scripts/retry-backoff.sh`: a transient
-  registry 5xx (the #678 failure) must not fail an otherwise-good build.
+- ghcr login and push, plus keyless `cosign sign` and `cosign verify`, are
+  wrapped in `scripts/retry-backoff.sh`: transient registry or Sigstore
+  (Fulcio/Rekor) 5xx outages (seen on #678) must not fail an otherwise-good
+  build. Cosign's built-in HTTP client gives up after two attempts (~1s),
+  which is too short to ride out a brief Rekor 500.
 - Keyless cosign signature on the digest (GitHub OIDC).
 - `ghcr-cleanup.yml` keeps the newest 5 tagged bundles per arch.
 
