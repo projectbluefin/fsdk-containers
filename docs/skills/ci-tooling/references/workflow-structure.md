@@ -10,11 +10,12 @@ other in the Actions UI:
 
 | File | Called by | Purpose |
 |---|---|---|
-| `build.yml` | GitHub triggers | `validate` + the pull-request build gate (`changed-targets`, `pr-guest-contract`, `pr-build-oci`, `pr-build-vm-guest`), `matrix` (resolves the OCI image list once), fans out one `oci-images.yml` call per image, calls `vm-guest.yml`, then a `summary` job |
+| `build.yml` | GitHub triggers | `validate` + the pull-request build gate (`changed-targets`, `pr-build-oci`, `pr-build-printing`, `pr-guest-contract`, `pr-build-vm-guest`, `pr-builds`), `matrix` (resolves the OCI image list once), fans out one `oci-images.yml` call per image, calls `vm-guest.yml`, then a `summary` job |
 | `oci-images.yml` | `build.yml` via `workflow_call`, `image` input | `build` + `manifest` jobs for exactly one OCI distroless image |
 | `vm-guest.yml` | `build.yml` via `workflow_call` | `guest-contract` job gating a `build` job (matrix arch) for the podman-vm guest disk lane |
 | `printing-base.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds `printing/base.bst` per arch from a clean cache and publishes its artifact closure as the signed `printing-base-devel` CAS bundle ([printing-base.md](../../printing-base.md)) |
-| `printing-runtime-layer.yml` | PR, push to `main`, nightly, dispatch | unprivileged native PR build/smoke; other events publish and sign the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
+| `printing-runtime-layer.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds, publishes, and signs the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
+| `.github/actions/apt-update` | `build.yml`, `vm-guest.yml`, `brew-nspawn.yml`, `printing-base.yml`, `printing-runtime-layer.yml`, and `.github/actions/vm-boot-test` | composite action: refresh Ubuntu package lists, retrying up to five times with 30 seconds between attempts |
 | `.github/actions/vm-boot-test` | `vm-guest.yml` and `build.yml` | composite action: install QEMU + UEFI firmware for one arch and run `tests/vm-boot.sh`, so the PR gate cannot drift from the release check |
 | `.github/actions/bst-cache-config` | `oci-images.yml`, `vm-guest.yml`, and `brew-nspawn.yml` | composite action: when `CASD_CLIENT_CERT`/`CASD_CLIENT_KEY` are set, adds `cache.projectbluefin.io:11002` via `BST_FLAGS=--config`; push only on main push/dispatch/schedule, else pull; no-op without them; excluded from PR jobs to keep mTLS key off PR runners (see SKILL.md "Slow elements, main-run concurrency, and the shared cache") |
 | `.github/actions/seed-printing-base` | printer application repos (consumers), pinned by full SHA | composite action: cosign-verifies the signed `printing-base-devel` bundle for one arch and seeds the consumer's BuildStream cache with `fsdk-containers.bst:printing/base.bst` (consumer contract rule 4); never fails the job, warns and falls back to a local build ([printing-base.md](../../printing-base.md)) |
@@ -28,7 +29,7 @@ Supporting workflows, none of which touch publication:
 | `scorecard.yml` | weekly, push to `main`, branch-protection changes | OpenSSF Scorecard into code scanning |
 | `vulnerability-scan.yml` | weekly, dispatch | Grype over the **published SPDX SBOM**, not the rootfs (see below) |
 | `ghcr-cleanup.yml` | weekly, dispatch | prunes untagged manifests for this repo's packages only, keeps the newest 5 tagged `printing-base-devel` bundles per arch, deletes `printing-runtime-layer` run-/test- tags older than 14 days (key tags are kept), and removes bare `:latest` tags (dry-run on schedule; real delete only via `workflow_dispatch` with `dry_run` unchecked) |
-| `ci-alert.yml` | completed `Build images` push on `main` | on failure reopens one CI alert issue listing `failure`/`cancelled`/`timed_out`/`skipped` jobs; ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
+| `ci-alert.yml` | completed `Build images`, `Printing base bundle` or `Printing runtime layer` push or schedule run on `main` | on failure reopens that workflow's CI alert issue listing `failure`/`cancelled`/`timed_out` jobs (excluding `skipped` jobs); ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
 | `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch |
 | `image-catalog.yml` | every PR and merge group; filtered push to `main` | the generation gate: proves the committed `elements/oci/*.bst` are what `catalog/<name>.yaml` generates, and runs the `test_catalog*`/`test_generated*`/`test_verify_contract*`/`test_slim*`, `test_printing_base_bundle*` and `test_printing_runtime_layer*` suites. The only workflow that runs the Python tests |
 | `skill-catalog.yml` | every PR and merge group; filtered push to `main` | proves `docs/skills/index.json`/`index.md` match the skills' front matter, and enforces the 500-line hard cap on a skill file |
@@ -45,6 +46,14 @@ above an inline `# zizmor: ignore[rule]` at the finding. Never use line-number
 or whole-file exceptions: edits can shift the former and the latter hide new
 findings. Run with `--no-config` to check inline exceptions independently.
 
+The one shared exception is a first-party `projectbluefin/actions` pin such as
+`find-alert-issue` or `validate-renovate.yml`. That repository advances its
+managed `v1` tag on every merge, so the tag is ahead of the pin until Renovate's
+next digest update and `ref-version-mismatch` fires on an otherwise correct pin.
+Keep the full SHA and `# v1`, add `# zizmor: ignore[ref-version-mismatch]` on the
+same line, and state the reason in a comment above it. Every such pin carries
+the exception, so a `v1` move never reddens an unrelated PR.
+
 Both tables above are a gated inventory, not a summary.
 `tests/test_catalog_ci_inventory.py` fails if a file in
 `.github/workflows/` or a composite action in `.github/actions/` is not named
@@ -54,8 +63,9 @@ Adding a workflow means adding its row in the same change.
 | Job | Trigger | Purpose |
 |---|---|---|
 | `validate` (`build.yml`) | `pull_request` only | `bst show` element graph resolution, no build |
-| `changed-targets` (`build.yml`) | `pull_request` only | `just changed-targets` against the merge base: which images and/or the VM guest this PR can break |
+| `changed-targets` (`build.yml`) | `pull_request` and `merge_group` | `just changed-targets` against the merge base: which OCI images, printing targets, and/or the VM guest this PR can break |
 | `pr-build-oci` (`build.yml`) | `pull_request`, affected images only | build + `just verify` per affected image per architecture. No login, push, sign, or attest step exists in this job |
+| `pr-build-printing` (`build.yml`) | `pull_request`, when printing is affected | build `oci/printing-runtime-layer.bst` (`printing/base.bst`, `pappl`, `pappl-retrofit`, `slim-printing` gate), `printing/foomatic-db.bst`, and `printing/mutool.bst`, plus offline runtime smoke tests per architecture. No login, push, sign, or OIDC permissions |
 | `pr-guest-contract` (`build.yml`) | `pull_request`, when the VM guest is affected | `just podman-vm-check`: unit tests for `donate-clanker-bootstrap.py` plus `tests/podman-vm-contract.sh`'s pin/shape assertions. No VM, no BuildStream |
 | `pr-build-vm-guest` (`build.yml`) | `pull_request`, when the VM guest is affected | build, checksum, and QEMU boot-test the guest disk. No release upload exists in this job |
 | `matrix` (`build.yml`) | not on `pull_request` | reads `elements/targets.json` (`just image-matrix`) once and optionally narrows it to a validated manual-dispatch image |
@@ -86,12 +96,19 @@ same caution applies to the VM guest's publish step: it only runs on
 
 ### Main build alerts
 
-`ci-alert.yml` listens for completed `Build images` push runs on `main`.
+`ci-alert.yml` listens for completed `Build images`, `Printing base bundle` and
+`Printing runtime layer` push or schedule runs on `main`.
 Failure, cancellation, or timeout opens or reopens the canonical
-`[CI] Build images failed on main` issue, except that a run cancelled before
+`[CI] NAME failed on main` issue for the workflow named NAME, except that a run cancelled before
 any job started (replaced by a newer push) is ignored. It fetches every jobs
-API page to count all jobs and records `failure`, `cancelled`, `timed_out`,
-and `skipped` job links. A failed jobs lookup prevents any issue mutation.
+API page to count all jobs and records only `failure`, `cancelled`, and
+`timed_out` job links — never `skipped`. GitHub's Jobs and Check Runs APIs
+report `conclusion: "skipped"` with `steps: []` and null `output` fields
+alike whether a job's own `if:` excluded it (such as PR-only `verify` in
+`printing-runtime-layer.yml` or the six PR-gate jobs in `build.yml` on every
+`main` run) or an upstream `needs:` failed, and any failed/cancelled/timed-out
+run already has at least one root-cause job with one of those three
+conclusions. A failed jobs lookup prevents any issue mutation.
 On success it closes the same issue (if open) with a
 comment linking the green run, but only when the run's `head_sha` is still
 the current `main` HEAD — a re-run or late finish of an older commit must
@@ -105,12 +122,16 @@ without it, simultaneous failed runs can each observe no open issue and create
 duplicates. It searches all issue states and reapplies the `kind/bug` and
 `priority/critical-urgent` labels whenever it reopens the issue.
 
-The canonical alert lookup paginates the repository Issues API with `state=all`
-and matches the full title exactly, excluding pull requests. Do not take the
-first title-search result: search is fuzzy and may match an unrelated issue,
-and a fixed result limit can hide an older alert. API errors or multiple exact
-matches fail the workflow before any issue mutation; only a successful empty
-lookup permits creating a new alert.
+The canonical alert lookup delegates to
+`projectbluefin/actions/actions/find-alert-issue` (pinned by full commit SHA
+with `# v1`), which paginates the repository Issues API with `state=all` and
+matches both the full title and the creator (`github-actions[bot]`) exactly,
+excluding pull requests and issues opened by other accounts. Do not take the
+first title-search result or match on title alone: search is fuzzy and an
+outsider can open a same-titled issue to shadow or block alerting. API errors
+or multiple exact matches created by the trusted account fail the workflow
+before any issue mutation; only a successful empty lookup permits creating a
+new alert.
 
 `gh api` rejects combining `--slurp` with `--jq` or `--template`. Pipe the raw
 `--paginate --slurp` JSON into external `jq -r` under `set -euo pipefail` so
@@ -186,10 +207,11 @@ gate is scoped by path ownership declared in `elements/targets.json`:
 | `image_paths` | prefixes each image owns; touching one selects that image |
 | `shared_paths` | project-wide files (`project.conf`, `include/`, the FSDK junction, `Justfile`, workflows) — these select `canary_image` instead of all seven |
 | `canary_image` | the image every other image is carved from (`base`) |
+| `printing_paths` | selects the shared printing runtime layer + opt-in printing stacks build and smoke test |
 | `vm_guest_paths` | selects the VM guest build + boot test |
 
 `just changed-targets BASE HEAD` resolves them against the **merge base** and
-prints `{"oci_images":[...],"vm_guest":bool}`. Run it locally to predict what a
+prints `{"oci_images":[...],"printing":bool,"vm_guest":bool}`. Run it locally to predict what a
 branch will build. Add a new image's paths there in the same commit that adds
 it to `oci_images`, or its PRs will silently build nothing.
 
@@ -275,6 +297,14 @@ for the same dependency update branches.
 `platformAutomerge` is disabled in `renovate.json`: GitHub's auto-merge queue
 needs branch protection this repo does not have, so Renovate merges on its own
 check results. Major updates keep `automerge: false`.
+
+The publishing workflows are the exception to that. `build.yml`,
+`oci-images.yml`, `vm-guest.yml`, `printing-base.yml` and
+`printing-runtime-layer.yml` are the publication paths, so updates to them get
+the `publishing-workflows-` branch prefix and `automerge: false`. Renovate
+opens them as a PR of their own and never merges them itself — its own merge
+would skip the hold these files carry. The hive's pin-only exception merges a
+pin-only update; anything else, a major included, waits for a person.
 
 ### Scanning a distroless image
 
@@ -391,19 +421,17 @@ Merge-time gotchas observed in practice:
 
 ### Point-release tag immutability
 
-FSDK point-release tags (e.g. `:25.08.13`) are immutable once published. Both
-the Justfile `tag-push` recipe and the workflow manifest loop guard this with
-a `skopeo inspect --no-tags docker://REPO:TAG` existence check and skip the
-push if the tag exists.
+FSDK point-release tags (e.g. `:25.08.13`) are immutable once published.
+Existing point-release tags are skipped; a new point-release manifest is signed
+and attested before its point tag becomes visible.
 
 The manifest job only runs after both required architectures (`x86_64` and
 `aarch64`) have successfully built and published their staging images. It
 requires both references before it can publish any tag, including an immutable
 point release; a partial manifest is not a valid release. Do not add
 `always()` to this job: it overrides GitHub Actions' default `needs: build`
-success dependency and can promote a partial matrix. The manifest job resolves
-the signing digest from the first tag it actually publishes, so signing is
-skipped entirely when no tags are pushed.
+success dependency and can promote a partial matrix. Publication signs and
+attests the manifest by digest before exposing the immutable point tag.
 
 The `podman-vm` release assets follow the same immutability shape one level
 up: there is no rolling equivalent at all (GitHub Release assets

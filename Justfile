@@ -104,10 +104,10 @@ image-matrix:
     @jq -c '.oci_images' elements/targets.json
 
 # Print the build targets affected by the changes between BASE and HEAD as one
-# JSON object: {"oci_images":[...],"vm_guest":true|false}. This is the
-# pull-request build gate: a PR builds and verifies only what it can break,
-# instead of nothing at all (the previous behaviour, which let broken elements
-# reach main and only fail post-merge) or all seven images times two
+# JSON object: {"oci_images":[...],"printing":true|false,"vm_guest":true|false}.
+# This is the pull-request build gate: a PR builds and verifies only what it
+# can break, instead of nothing at all (the previous behaviour, which let
+# broken elements reach main and only fail post-merge) or all images times two
 # architectures (not viable per PR). Path ownership lives in
 # elements/targets.json, never in a workflow.
 [group('info')]
@@ -137,14 +137,19 @@ changed-targets BASE HEAD="HEAD":
     }
 
     mapfile -t SHARED < <(jq -r '.shared_paths[]' "${MANIFEST}")
+    mapfile -t PRINTING_PATHS < <(jq -r '.printing_paths[]' "${MANIFEST}")
     mapfile -t VM_PATHS < <(jq -r '.vm_guest_paths[]' "${MANIFEST}")
     CANARY="$(jq -r '.canary_image' "${MANIFEST}")"
 
     SELECTED=()
+    PRINTING=false
     VM_GUEST=false
     SHARED_HIT=false
     for file in "${FILES[@]:-}"; do
         [ -n "${file}" ] || continue
+        if matches_any "${file}" "${PRINTING_PATHS[@]}"; then
+            PRINTING=true
+        fi
         if matches_any "${file}" "${VM_PATHS[@]}"; then
             VM_GUEST=true
         fi
@@ -172,8 +177,8 @@ changed-targets BASE HEAD="HEAD":
             'split("\n") | map(select(length > 0)) | unique as $sel
              | $m[0].oci_images | map(select(. as $i | $sel | index($i)))')"
 
-    jq -cn --argjson oci "${OCI_JSON}" --argjson vm "${VM_GUEST}" \
-        '{oci_images: $oci, vm_guest: $vm}'
+    jq -cn --argjson oci "${OCI_JSON}" --argjson printing "${PRINTING}" --argjson vm "${VM_GUEST}" \
+        '{oci_images: $oci, printing: $printing, vm_guest: $vm}'
 
 # ── Validate ──────────────────────────────────────────────────────────
 [group('build')]
@@ -814,11 +819,12 @@ publish-podman-vm:
 # their BuildStream cache with them (docs/skills/printing-base.md). This is
 # build-time only: a cache fragment, never a runnable image, never a base layer.
 
-# Print the full cache key of printing/base.bst for the host architecture
-# (the `bst` wrapper forces --colors, so strip the escape codes).
+# Print the full cache key of printing/base.bst for the host architecture.
+# scripts/bst-key.sh strips the wrapper's colors, retries a transient junction
+# fetch, and fails with bst's own error instead of printing an empty key.
 [group('printing')]
 printing-base-key:
-    @just bst show --deps none --format '%{full-key}' printing/base.bst 2>/dev/null | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g'
+    @scripts/bst-key.sh printing/base.bst
 
 # Host-side unit tests for scripts/printing_base_bundle.py, which picks the
 # refs and CAS objects the bundle ships. Runs before the multi-hour build so a
@@ -887,9 +893,11 @@ printing-base-bundle TAG: printing-base-check
 # oci/printing-runtime-layer.bst builds the shared OCI base layer.
 
 # Print the full cache key of oci/printing-runtime-layer.bst for host arch.
+# scripts/bst-key.sh strips the wrapper's colors, retries a transient junction
+# fetch, and fails with bst's own error instead of printing an empty key.
 [group('printing')]
 printing-runtime-layer-key:
-    @just bst show --deps none --format '%{full-key}' oci/printing-runtime-layer.bst 2>/dev/null | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g'
+    @scripts/bst-key.sh oci/printing-runtime-layer.bst
 
 # Build oci/printing-runtime-layer.bst and check out to owned .build-out scratch.
 # Output is strictly restricted to owned .build-out; rejects symlinks to prevent

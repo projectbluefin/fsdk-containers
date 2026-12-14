@@ -43,35 +43,58 @@ Each image is composed from raw FSDK `components/*` (never `platform.bst`),
 then chiseled with a BuildStream `compose` element that drops every non-runtime
 split-rule domain, and finally run through the **SLIM recipe** in the OCI script
 step. The slim recipe removes the large runtime-domain bloat that has no FSDK
-domain to exclude it: shell binaries, `terminfo`, gcc sanitizer/fortran runtimes,
+domain to exclude it: shell binaries, gcc sanitizer/fortran runtimes,
 the `gconv` charset long-tail, the glibc `locale-archive`, and leaked build tools.
 
 It deliberately **keeps** the cheap crash-preventers — `tzdata`, a common charset
 set, CA certificates — so `datetime`/TLS work out of the box without the wheel
-gymnastics other distroless suites push onto you.
+gymnastics other distroless suites push onto you. It also keeps the `terminfo`
+database.
 
 Pipeline: `stack` (deps) -> `compose` (chisel) -> `script` (slim + oci-builder).
 See [docs/skills/slim-an-image/SKILL.md](docs/skills/slim-an-image/SKILL.md) for the recipe.
 
 ## Verify signatures
 
-All published multi-arch images are keyless-signed with [cosign](https://docs.sigstore.dev/)
+Images published from `main` are keyless-signed with [cosign](https://docs.sigstore.dev/)
 and ship an attached SPDX SBOM. Signing happens in the `oci-images.yml` reusable
 workflow (called from `build.yml` — see docs/skills/ci-tooling/SKILL.md), so the
 certificate identity below names that file, not `build.yml`. Verify a
 main-branch build with:
 
-    cosign verify ghcr.io/projectbluefin/base:25.08 \
+    cosign verify ghcr.io/projectbluefin/base:26.08 \
       --certificate-identity "https://github.com/projectbluefin/fsdk-containers/.github/workflows/oci-images.yml@refs/heads/main" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
 (Builds triggered from other refs, e.g. dispatch test builds, are signed with the
 corresponding branch ref in the certificate identity.)
 
-GitHub also publishes a registry-backed build provenance attestation for each
-image. Verify it with the GitHub CLI:
+**Some older exact-version tags carry no signature.** Every newly published tag
+is signed. Between 2026-08-20 (#166) and the fix for #610, builds signed only
+the rolling minor-line tag, and those point-release tags are immutable: for
+example, `cosign verify` on `:26.08.0` through `:26.08.4` and `:26.08rc.1`
+reports `no signatures found`.
+Point-release tags published before 2026-08-20 shared one index digest and do
+verify, but the certificate identity is whichever workflow signed at
+publication time: `build.yml` before signing moved into `oci-images.yml` on
+2026-08-01 (#32), and `oci-images.yml` after. `:25.08.13` and `:25.08.14`
+therefore verify under the `build.yml` identity, as does `:25.08.15` for every
+other image that published it; `lab-runner`'s `:25.08.15` was published on
+2026-08-04 and verifies under the `oci-images.yml` identity. To check a
+pre-2026-08-20 point release under `build.yml`:
 
-    gh attestation verify oci://ghcr.io/projectbluefin/base:25.08 \
+    cosign verify ghcr.io/projectbluefin/base:25.08.14 \
+      --certificate-identity "https://github.com/projectbluefin/fsdk-containers/.github/workflows/build.yml@refs/heads/main" \
+      --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+Check before you deploy: if the exact tag you want fails verification, use the
+rolling tag or a digest that verifies, or treat the image as unverified.
+
+GitHub also publishes a registry-backed build provenance attestation for the
+same signed digest on builds from `:25.08.15` on (`:25.08.13` and `:25.08.14`
+are signed but have none). Verify it with the GitHub CLI:
+
+    gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
       -R projectbluefin/fsdk-containers
 
 For reproducible audits, replace the tag with the exact manifest digest.
@@ -98,7 +121,8 @@ There is deliberately **no `:latest`**. A rolling alias lets a consumer deploy
 an unpinned image and have it change underneath them without any signal; the
 minor line is the most permissive tag we publish, so every consumer has to
 state how much drift it accepts. Pin the point release, or a digest, when even
-that is too much.
+that is too much -- and check that it is signed first (see
+[Verify signatures](#verify-signatures)).
 
 Every image self-declares its base via `io.projectbluefin.fsdk.version` and
 `io.projectbluefin.fsdk.ref` labels.

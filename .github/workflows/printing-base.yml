@@ -58,15 +58,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: just
+      - uses: ./.github/actions/apt-update
       - name: Install host requirements
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
+        run: sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
       - name: Install Cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Resolve key and tags
         id: tags
@@ -102,8 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Build the bundle
         id: bundle
@@ -126,7 +125,9 @@ jobs:
           set -euo pipefail
           DIGEST=""
           for tag in ${TAGS}; do
-            podman push --digestfile digest.txt printing-base-devel:local "${BUNDLE_REPO}:${tag}"
+            # A transient ghcr.io 5xx (seen on #678) must not fail the build;
+            # re-pushing the same local tag is idempotent.
+            scripts/retry-backoff.sh podman push --digestfile digest.txt printing-base-devel:local "${BUNDLE_REPO}:${tag}"
             d="$(cat digest.txt)"
             if [[ -n "${DIGEST}" && "${d}" != "${DIGEST}" ]]; then
               echo "ERROR: ${BUNDLE_REPO}:${tag} pushed as ${d}, expected ${DIGEST}" >&2
@@ -136,9 +137,12 @@ jobs:
             echo "==> pushed ${BUNDLE_REPO}:${tag} (${DIGEST})"
           done
           # Every tag names the same digest; one keyless signature covers all.
-          cosign sign -y "${BUNDLE_REPO}@${DIGEST}"
+          # A transient Sigstore (Rekor/Fulcio 5xx, seen on #678) or ghcr.io
+          # blip must not fail the build; keyless cosign sign uses fresh
+          # ephemeral keys and cosign verify is read-only.
+          scripts/retry-backoff.sh cosign sign -y "${BUNDLE_REPO}@${DIGEST}"
           for tag in ${TAGS}; do
-            cosign verify \
+            scripts/retry-backoff.sh cosign verify \
               --certificate-identity-regexp '^https://github.com/projectbluefin/fsdk-containers/.github/workflows/' \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               "${BUNDLE_REPO}:${tag}" >/dev/null

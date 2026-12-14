@@ -34,6 +34,11 @@ printer_app_validate() {
     done
     printer_app_args+=(-o "server-options=$PRINTER_APP_SERVER_OPTIONS")
   fi
+  if [[ -n "${PRINTER_APP_LISTEN_HOSTNAME:-}" ]]; then
+    [[ "$PRINTER_APP_LISTEN_HOSTNAME" == localhost ]] \
+      || printer_app_usage_error "PRINTER_APP_LISTEN_HOSTNAME supports only 'localhost'"
+    printer_app_args+=(-o "listen-hostname=localhost")
+  fi
   # Validate both syntaxes before checking capability, independent of host files.
   if [[ -n "${PRINTER_APP_AUTH_SERVICE:-}" ]]; then
     [[ "$PRINTER_APP_AUTH_SERVICE" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] \
@@ -60,7 +65,7 @@ printer_app_validate() {
     printer_app_args+=(-o "system-name='$system_name ($instance)'")
   fi
   if ((${#requested[@]} == 0)); then
-    printf 'NOTICE: web administration is reachable by every client that can reach the IPP port; set PRINTER_APP_SERVER_OPTIONS=no-web-interface to disable it\n' >&2
+    printf 'NOTICE: web administration is available only from the host itself; set PRINTER_APP_SERVER_OPTIONS=no-web-interface to disable it\n' >&2
   fi
 }
 

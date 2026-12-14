@@ -1,7 +1,7 @@
 ---
 name: printing-base
-version: "1.8"
-last_updated: 2026-10-26
+version: "1.9"
+last_updated: 2026-12-09
 id: printing-base
 one_line_purpose: Build, publish, and consume the shared printing base (printing/base.bst) for the printer applications.
 entry_point: docs/skills/printing-base.md
@@ -53,6 +53,9 @@ at the same FSDK pin) plus the source patch queues in `patches/printing/`,
 staged into the junction by `elements/freedesktop-sdk.bst`. Ghostscript is
 built without X11 (`--without-x`, dropping `xorg-lib-xt.bst`) and without
 GhostPDL's PCL/XPS binaries (`--without-pcl`, `--without-xps`, `--without-gpdl`).
+Since FSDK 26.08.5 upstream itself defaults to `--with-local-zlib=yes` and
+carries a comment above `conf-local`, so the ghostscript hunk no longer touches
+that option; re-check it if the comment or either option set changes.
 
 The source queues carry two OpenPrinting audit fixes until FSDK moves each
 library to a release containing the corresponding upstream commit:
@@ -95,8 +98,11 @@ install `avahi-daemon`.
 ## printing-base-devel bundle
 
 `.github/workflows/printing-base.yml` runs on push to `main`, nightly, and
-`workflow_dispatch`. It never runs on pull requests, where `just validate` only
-`bst show`s the elements. For each arch, `just printing-base-bundle` runs
+`workflow_dispatch`. It never runs on pull requests; instead, pull requests
+touching `printing_paths` in `elements/targets.json` build `printing/base.bst`
+(via `oci/printing-runtime-layer.bst`), `printing/foomatic-db.bst`, and
+`printing/mutool.bst` in `build.yml`'s `pr-build-printing` job under the
+required `PR builds` check. For each arch, `just printing-base-bundle` runs
 `bst build printing/base.bst printing/foomatic-db.bst` in a clean cache. That pulls whatever a
 configured remote serves and builds the rest. Only the artifacts that were
 built go into the bundle: an element is bundled when the cache holds a build
@@ -136,6 +142,11 @@ cache.projectbluefin.io; consumers pull it from there as usual.
 - `ghcr.io/projectbluefin/printing-base-devel:<arch>-<full-key>` and
   `<arch>-latest`, from `main` only. Any other ref pushes
   `<arch>-test-<run_id>`.
+- ghcr login and push, plus keyless `cosign sign` and `cosign verify`, are
+  wrapped in `scripts/retry-backoff.sh`: transient registry or Sigstore
+  (Fulcio/Rekor) 5xx outages (seen on #678) must not fail an otherwise-good
+  build. Cosign's built-in HTTP client gives up after two attempts (~1s),
+  which is too short to ride out a brief Rekor 500.
 - Keyless cosign signature on the digest (GitHub OIDC).
 - `ghcr-cleanup.yml` keeps the newest 5 tagged bundles per arch.
 
@@ -150,9 +161,13 @@ It is never runnable or a base layer, and has no catalog record.
 and D-Bus. The compose excludes devel/debug domains; `include/slim-printing.yml`
 applies its removals and filesystem gate before OCI assembly.
 
-`.github/workflows/printing-runtime-layer.yml` builds and smoke-tests pull requests
-on both native architectures with only `contents: read`: no login, push, signing
-or OIDC. Other events publish `ghcr.io/projectbluefin/printing-runtime-layer`:
+Pull requests touching `printing_paths` in `elements/targets.json` build and
+smoke-test `oci/printing-runtime-layer.bst` (alongside `printing/foomatic-db.bst`
+and `printing/mutool.bst`) on both native architectures in `build.yml`'s
+`pr-build-printing` job (aggregated into the required `PR builds` check) with
+only `contents: read`: no login, push, signing, or OIDC.
+`.github/workflows/printing-runtime-layer.yml` runs on push to `main`, nightly,
+and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-layer`:
 - Main publishes `<arch>-<full-key>` and the multi-arch `run-<run_id>` index.
 - Other dispatched refs publish `<arch>-test-<run_id>` and `test-<run_id>`.
 - Every publication also creates `<arch>-run-<run_id>` for same-run index inputs.
@@ -165,9 +180,29 @@ or OIDC. Other events publish `ghcr.io/projectbluefin/printing-runtime-layer`:
 - Key tags must be retained. `ghcr-cleanup.yml` prunes only the run-/test-
   tags (index and per-arch) once they are older than 14 days (#376).
 
-`just printing-runtime-layer-key` prints the host-arch key;
-`just build-printing-runtime-layer` builds and checks out to `.build-out`, refusing
-symlink outputs. It uses the devel bundle's source-cache stall workarounds.
+Pull-request build coverage: `just changed-targets` never selects a target for
+`elements/printing/`, because `elements/targets.json` lists only the distroless
+GHCR images, so `pr-build-oci` is skipped for printing-only changes. This
+workflow's `verify` job is the pull-request build gate for printing elements
+instead. It triggers on `elements/**` and builds
+`oci/printing-runtime-layer.bst`, so it builds from source every uncached element
+in that closure: `printing/base.bst` (PAPPL, pappl-retrofit, CUPS and the rest
+of the devel stack), `printing/runtime-stack.bst`,
+`printing/entrypoint-common.bst` and `printing/runtime-layer.bst`.
+`printing/foomatic-db.bst` and `printing/mutool.bst` are outside that closure
+and no pull-request job builds them: run
+`just bst build printing/foomatic-db.bst printing/mutool.bst` locally before
+moving their refs.
+
+`just printing-runtime-layer-key` (and `just printing-base-key`) prints the
+host-arch key through `scripts/bst-key.sh`. That helper retries a `bst show`
+whose junction fetch fails -- `--network-retries` does not cover those -- and
+prints bst's own error before exiting non-zero, so a failed resolution can never
+reach the workflow as an empty key. It reads the key from bst's stdout only, so
+a warning on stderr after the key cannot hide a resolved lookup.
+`just build-printing-runtime-layer` builds and checks out to `.build-out`,
+refusing symlink outputs. It uses the devel bundle's source-cache stall
+workarounds.
 
 **Consumer wiring.** `parent.image` is a verified OCI layout; `layer` is the
 **full final rootfs**, not an app-only subset. FSDK's `build-oci` diff builder skips
@@ -334,15 +369,23 @@ images are reused without re-pushing, independent of runner compressor changes.
    [shared startup API and example](../printing-entrypoint.md) for validation,
    private-state handling, CUPS defaults and supervision. Adoption in the four
    app repositories is follow-up work; do not copy the library into consumers.
+   PAPPL 1.4 checks the peer address for localhost-only administration: a
+   loopback-published container port can still arrive from a non-loopback peer.
+   For host-network deployments, `PRINTER_APP_LISTEN_HOSTNAME=localhost` binds
+   the listener to loopback without weakening PAPPL's checks.
+
    For daily active-installation reporting, invoke
    `printer_app_start_countme "$state" "$app"` immediately before supervision;
    the shared cleanup stops it without making reporting a fatal child. Persist
-   `/var/lib/<app>` across restarts: `.countme_day` tracks UTC reporting days,
-   while `.countme.lock` must retain its inode. This counts reporting app
-   installations, never hosts, printers or jobs. Python and CA runtime
-   dependencies belong to `printing/entrypoint-common.bst`, not individual
-   consumers, including otherwise Python-free Gutenprint. Validate offline with
-   `python3 -m unittest discover -s tests -p 'test_printing_runtime_layer_countme.py'`;
+   the app's `/var/lib/` state across restarts: `.countme_day` tracks UTC
+   reporting days, while `.countme.lock` must retain its inode. This counts
+   reporting app installations, never hosts, printers or jobs. Python and CA
+   runtime dependencies belong to `printing/runtime-stack.bst` (the element
+   that depends on `printing/entrypoint-common.bst`), not individual
+   consumers, including otherwise Python-free Gutenprint. Reporting is
+   opt-out: a `.countme_disabled` marker in the state directory suppresses it
+   entirely (see https://docs.projectbluefin.io/analytics). Validate offline
+   with `python3 -m unittest discover -s tests -p 'test_printing_runtime_layer_countme.py'`;
    never send valid production test pings or add telemetry PIDs to `wait -n`.
 
 The shared slim gate unconditionally requires

@@ -38,6 +38,10 @@ It resets `printer_app_args` on every call. An unset/empty `PORT` adds no
 override; explicit ports are decimal-normalised and bounded to 1–65535
 (or the app's floor). Leading-zero padding is accepted without octal arithmetic
 or integer overflow. Only `no-web-interface` is allowed as a server option.
+Set `PRINTER_APP_LISTEN_HOSTNAME=localhost` when running the app on the host
+network to make it reachable only from that computer; unset or empty leaves
+the default unchanged, and any other value exits 64.
+
 Authentication service names and admin group names are syntax-checked first;
 authentication is then refused because this PAPPL build has no PAM support.
 A group cannot be enforced without authentication, so group-only settings also
@@ -47,7 +51,10 @@ exit 78. There is no host-dependent group lookup while PAM is disabled.
 `PRINTER_APP_INSTANCE` is ASCII-normalised, trimmed and capped at 24 characters;
 an empty result exits 64. Unset leaves the built-in system name unchanged.
 The caller supplies its built-in `SYSTEM_NAME`, which prefixes the instance ID.
-When web administration remains open, validation prints a notice on stderr.
+When web administration remains open, validation prints a notice on stderr
+saying that it is available only from the host itself; PAPPL 1.4 keeps the
+administration and log pages off the network, while IPP printing and DNS-SD stay
+reachable.
 
 ## Persistent state and packaged defaults
 
@@ -76,7 +83,8 @@ as a noncritical direct Python child and stores `printer_app_countme_pid`.
 `printer_app_stop_countme` terminates and reaps it; repeated stops are safe.
 The supervisor calls stop on every cleanup path, but never starts reporting
 automatically and never includes it in the fatal `wait -n` child list.
-`printing/entrypoint-common.bst` supplies Python and CA certificates even for an
+`printing/runtime-stack.bst` supplies Python and CA certificates (it depends on
+`printing/entrypoint-common.bst` for the shared shell library) even for an
 otherwise Python-free consumer such as Gutenprint.
 
 The metric is **active reporting app installations per UTC calendar day**, not
@@ -95,7 +103,9 @@ overlapping reporters on one volume cannot send simultaneously. Unsafe symlinks,
 nonregular files, malformed markers, clock/read/write/lock and network failures
 skip reporting without affecting printing. A backwards clock does not recount
 an earlier day. State loss can recount; a lost acknowledgement cannot guarantee
-exactly-once delivery. Keep `/var/lib/<app>` persisted (ChairLift binds
+exactly-once delivery. Reporting is opt-out: a `.countme_disabled` marker in
+STATE suppresses it entirely (see https://docs.projectbluefin.io/analytics).
+Keep `/var/lib/<app>` persisted (ChairLift binds
 `~/printer-workspaces/<family>/<name>`) across disable/re-enable cycles.
 
 Run the host-only behavioral regression with

@@ -73,10 +73,10 @@ class AlertRecoveryTests(unittest.TestCase):
         self.calls = self.directory / "calls.jsonl"
         self.fixture = self.directory / "fixture.json"
         self.workflow = yaml.safe_load((ROOT / ".github/workflows/ci-alert.yml").read_text())["jobs"]["alert"]
-        self.event = {"event": "push", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40, "html_url": RUN_URL, "id": "123"}
+        self.event = {"name": "Build images", "event": "push", "head_branch": "main", "conclusion": "success", "head_sha": "a" * 40, "html_url": RUN_URL, "id": "123"}
         self.data = {
             "main_sha": "a" * 40, "issue_state": "OPEN",
-            "issues": [{"number": 336, "title": TITLE, "state": "open"}],
+            "issues": [{"number": 336, "title": TITLE, "state": "open", "user": {"login": "github-actions[bot]"}}],
             "jobs": [{"name": conclusion + " job", "html_url": f"https://example.invalid/jobs/{index}", "conclusion": conclusion}
                      for index, conclusion in enumerate(("failure", "cancelled", "timed_out", "skipped", "success"))],
         }
@@ -101,12 +101,30 @@ class AlertRecoveryTests(unittest.TestCase):
         condition = re.sub(r"github\.event\.workflow_run\.\w+|steps\.\w+\.outputs\.\w+", lambda match: repr(self.resolve(match[0])), condition)
         return eval(condition.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
 
+    def find_alert_issue(self, step):
+        """Stand in for projectbluefin/actions find-alert-issue, which is tested in its own repository."""
+        self.assertRegex(
+            step["uses"],
+            r"^projectbluefin/actions/actions/find-alert-issue@[0-9a-f]{40}$",
+            step["uses"],
+        )
+        title = self.render(step["with"]["title"])
+        author = step["with"].get("author", "github-actions[bot]")
+        matches = [issue["number"] for issue in self.data["issues"]
+                   if issue["title"] == title and issue.get("user", {}).get("login") == author]
+        self.assertLessEqual(len(matches), 1, "find-alert-issue refuses to choose between several matches")
+        return {"issue_number": str(matches[0]) if matches else ""}
+
     def exercise(self):
         self.fixture.write_text(json.dumps(self.data))
         if not self.enabled(self.workflow["if"]):
             return 0, []
+        returncode = 0
         for index, step in enumerate(self.workflow["steps"]):
             if not self.enabled(step.get("if", "True")):
+                continue
+            if "uses" in step:
+                self.outputs[step["id"]] = self.find_alert_issue(step)
                 continue
             output = self.directory / f"output-{index}"
             env = {
@@ -114,10 +132,12 @@ class AlertRecoveryTests(unittest.TestCase):
                 "PATH": f"{self.directory}:{os.environ['PATH']}",
                 "ALERT_FIXTURE": str(self.fixture), "ALERT_CALLS": str(self.calls),
                 "GITHUB_OUTPUT": str(output),
+                **{key: self.render(value) for key, value in self.workflow.get("env", {}).items()},
                 **{key: self.render(value) for key, value in step.get("env", {}).items()},
             }
             result = subprocess.run(["bash", "-c", self.render(step["run"])], env=env, text=True, capture_output=True)
-            if result.returncode:
+            returncode = result.returncode
+            if returncode:
                 break
             if step.get("id") and output.exists():
                 values = {}
@@ -136,7 +156,7 @@ class AlertRecoveryTests(unittest.TestCase):
                         values[key] = value
                 self.outputs[step["id"]] = values
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
-        return result.returncode, calls
+        return returncode, calls
 
     def test_current_green_closes_open_alert_with_actual_run_link(self):
         code, calls = self.exercise()
@@ -178,9 +198,10 @@ class AlertRecoveryTests(unittest.TestCase):
         self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
         edit = next(call for call in calls if call[:2] == ["issue", "edit"])
         body = edit[edit.index("--body") + 1]
-        for conclusion in ("failure", "cancelled", "timed_out", "skipped"):
+        for conclusion in ("failure", "cancelled", "timed_out"):
             self.assertIn(f"({conclusion})", body)
-        self.assertNotIn("(success)", body)
+        for conclusion in ("skipped", "success"):
+            self.assertNotIn(f"({conclusion})", body)
         self.assertIn(RUN_URL, body)
         self.assertFalse(any(call[:2] in (["issue", "create"], ["issue", "close"]) for call in calls))
 
@@ -195,7 +216,7 @@ class AlertRecoveryTests(unittest.TestCase):
     def test_cancelled_without_jobs_does_not_mutate_alert(self):
         self.event["conclusion"] = "cancelled"
         self.data["jobs"] = []
-        for issues in ([], [{"number": 336, "title": TITLE, "state": "closed"}]):
+        for issues in ([], [{"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}}]):
             with self.subTest(issues=issues):
                 self.data["issues"] = issues
                 code, calls = self.exercise()
@@ -227,6 +248,26 @@ class AlertRecoveryTests(unittest.TestCase):
                 self.assertNotIn("successful job", body)
                 self.assertFalse(any(call[:2] == ["issue", "close"] for call in calls))
 
+    def test_strangers_issue_with_alert_title_is_ignored(self):
+        self.event["conclusion"] = "failure"
+        self.data["issues"] = [{"number": 999, "title": TITLE, "state": "open", "user": {"login": "someone-else"}}]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual(len([call for call in calls if call[:2] == ["issue", "create"]]), 1)
+        self.assertFalse(any("999" in call for call in calls))
+
+    def test_strangers_issue_does_not_shadow_closed_alert(self):
+        self.event["conclusion"] = "failure"
+        self.data["issue_state"] = "CLOSED"
+        self.data["issues"] = [
+            {"number": 999, "title": TITLE, "state": "open", "user": {"login": "someone-else"}},
+            {"number": 336, "title": TITLE, "state": "closed", "user": {"login": "github-actions[bot]"}},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        self.assertEqual([call[:3] for call in calls if call[:2] == ["issue", "reopen"]], [["issue", "reopen", "336"]])
+        self.assertFalse(any("999" in call for call in calls))
+
     def test_success_without_alert_does_not_create_one(self):
         self.data["issues"] = []
         code, calls = self.exercise()
@@ -248,6 +289,31 @@ class AlertRecoveryTests(unittest.TestCase):
                 code, calls = self.exercise()
                 self.assertEqual((code, calls), (0, []))
                 self.event[key] = original
+
+    def test_failed_scheduled_publisher_creates_its_own_alert(self):
+        self.event.update(name="Printing runtime layer", event="schedule", conclusion="failure")
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        self.assertEqual(create[create.index("--title") + 1], "[CI] Printing runtime layer failed on main")
+
+    def test_skipped_pr_only_jobs_stay_out_of_failure_alerts(self):
+        self.event.update(name="Printing runtime layer", event="schedule", conclusion="failure")
+        self.data["issues"] = []
+        self.data["jobs"] = [
+            {"name": "verify", "html_url": "https://example.invalid/verify", "conclusion": "skipped"},
+            {"name": "build (x86_64)", "html_url": "https://example.invalid/build-x86", "conclusion": "failure"},
+            {"name": "build (aarch64)", "html_url": "https://example.invalid/build-arm", "conclusion": "success"},
+            {"name": "manifest", "html_url": "https://example.invalid/manifest", "conclusion": "skipped"},
+        ]
+        code, calls = self.exercise()
+        self.assertEqual(code, 0)
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("- [build (x86_64)](https://example.invalid/build-x86) (failure)", body)
+        self.assertNotIn("verify", body)
+        self.assertNotIn("manifest", body)
+        self.assertNotIn("(skipped)", body)
 
 
 if __name__ == "__main__":

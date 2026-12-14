@@ -3,11 +3,13 @@
 ## Supported images
 
 Only images published to `ghcr.io/projectbluefin/*` from the `main` branch of
-this repository are supported. The minor-line tags (e.g.
-`:25.08`) receive rebuilds as freedesktop-sdk ships CVE fixes; point-release
-tags (e.g. `:25.08.13`) are immutable snapshots and are **not** patched —
-consumers pinning point releases should track the minor line for security
-updates.
+this repository are supported. Only the minor-line tag of the freedesktop-sdk
+line pinned in `elements/freedesktop-sdk.bst` (e.g. `:26.08`) receives rebuilds
+as freedesktop-sdk ships CVE fixes. When the pin moves to a new minor line, the
+old line's tag is no longer rebuilt (`:25.08` stopped on 2026-08-09).
+Point-release tags (e.g. `:26.08.4`) are immutable snapshots and are **not**
+patched — consumers pinning point releases should track the current minor line
+for security updates.
 
 ## Reporting a vulnerability
 
@@ -22,5 +24,7 @@ next FSDK point release.
 
 ## Verification
 
-All published images are keyless-signed with cosign and carry an attached SPDX
-SBOM — see the "Verify signatures" section of the README.
+Every newly published tag from `main` is keyless-signed with cosign and carries
+an attached SPDX SBOM. Some exact-version tags published before the fix for
+#610 have no signature — check one with `cosign verify` before pinning it, and
+see the "Verify signatures" section of the README.

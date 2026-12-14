@@ -1,9 +1,9 @@
 name: CI alert
 
 on:
-  # The job handles main push metadata only and never checks out code.
+  # The job handles main push and schedule metadata only and never checks out code.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: ["Build images"]
+    workflows: ["Build images", "Printing base bundle", "Printing runtime layer"]
     types: [completed]
 
 permissions:
@@ -12,13 +12,14 @@ permissions:
   issues: write
 
 concurrency:
-  group: ci-alert-main
+  # One alert issue per workflow, so different workflows must not replace each other.
+  group: ci-alert-main-${{ github.event.workflow_run.name }}
   cancel-in-progress: false
 
 jobs:
   alert:
     if: >-
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'cancelled' ||
@@ -26,6 +27,9 @@ jobs:
        github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # Through env, never inline: the run name is data, not code.
+      WORKFLOW: ${{ github.event.workflow_run.name }}
     steps:
       - name: Get failed jobs from the run
         if: github.event.workflow_run.conclusion != 'success'
@@ -38,7 +42,7 @@ jobs:
           RUN_ID="${{ github.event.workflow_run.id }}"
           JOBS=$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100")
           JOB_COUNT=$(jq '[.[].jobs[]] | length' <<< "$JOBS")
-          FAILURES=$(jq -r '[.[].jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out" or .conclusion == "skipped")
+          FAILURES=$(jq -r '[.[].jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
                    | "- [\(.name)](\(.html_url)) (\(.conclusion))"] | join("\n")' <<< "$JOBS")
           if [[ "${{ github.event.workflow_run.conclusion }}" == "cancelled" && "$JOB_COUNT" == "0" ]]; then
             echo "Run was cancelled before any job started; nothing was alerted."
@@ -52,16 +56,11 @@ jobs:
 
       - name: Check for existing alert issue
         id: find
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          ISSUE_NUM=$(gh api --paginate --slurp \
-            "repos/${{ github.repository }}/issues?state=all&per_page=100" \
-            | jq -r '[.[][] | select(.pull_request == null and .title == "[CI] Build images failed on main")]
-                  | if length > 1 then error("Multiple CI alert issues match; refusing to select one")
-                    else .[0].number // empty end')
-          echo "issue_number=${ISSUE_NUM:-}" >> "$GITHUB_OUTPUT"
+        # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
+        # Without this, every PR fails the audit from each v1 move until Renovate's next run.
+        uses: projectbluefin/actions/actions/find-alert-issue@23cbbfe2854016228ed2e65731764ab8f3be228e # v1 # zizmor: ignore[ref-version-mismatch]
+        with:
+          title: "[CI] ${{ github.event.workflow_run.name }} failed on main"
 
       - name: Create or reopen alert issue
         if: github.event.workflow_run.conclusion != 'success' && (github.event.workflow_run.conclusion != 'cancelled' || steps.jobs.outputs.count != '0')
@@ -85,7 +84,7 @@ jobs:
               --repo "${{ github.repository }}" \
               --add-label 'kind/bug' \
               --add-label 'priority/critical-urgent' \
-              --body "## CI alert: Build images failed on \`${BRANCH}\`
+              --body "## CI alert: ${WORKFLOW} failed on \`${BRANCH}\`
 
           Workflow run: ${RUN_LINK}
           Commit: \`${COMMIT}\`
@@ -99,9 +98,9 @@ jobs:
             echo "Creating new alert issue"
             gh issue create \
               --repo "${{ github.repository }}" \
-              --title "[CI] Build images failed on main" \
+              --title "[CI] ${WORKFLOW} failed on main" \
               --label 'kind/bug,priority/critical-urgent' \
-              --body "## CI alert: Build images failed on \`${BRANCH}\`
+              --body "## CI alert: ${WORKFLOW} failed on \`${BRANCH}\`
 
           Workflow run: ${RUN_LINK}
           Commit: \`${COMMIT}\`
@@ -131,5 +130,5 @@ jobs:
           state=$(gh issue view "${EXISTING}" --repo "${{ github.repository }}" --json state --jq .state)
           if [[ "${state}" == "OPEN" ]]; then
             gh issue close "${EXISTING}" --repo "${{ github.repository }}" \
-              --comment "Build images is green on main again: ${RUN_URL}"
+              --comment "${WORKFLOW} is green on main again: ${RUN_URL}"
           fi

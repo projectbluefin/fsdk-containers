@@ -280,6 +280,37 @@ class PathOwnershipTests(unittest.TestCase):
                         f"select no build target",
                     )
 
+    def test_image_paths_cover_every_reachable_local_element(self):
+        """docs/skills/add-new-image.md: image_paths must cover every local
+        element the image reaches, transitively, so a change to one selects
+        the image. elements/base/ is the documented exemption (it selects the
+        base canary), and shared_paths are covered by the canary too."""
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_catalog_element_reachability import dependency_closure
+
+        exempt = ["elements/base/", *TARGETS["shared_paths"]]
+        for name in TARGETS["oci_images"]:
+            reachable = {
+                f"elements/{rel}"
+                for rel in dependency_closure({f"oci/{name}.bst"})
+            }
+            unowned = sorted(
+                path
+                for path in reachable
+                if not self._owns(name, path)
+                and not any(
+                    path.startswith(p) if p.endswith("/") else path == p
+                    for p in exempt
+                )
+            )
+            with self.subTest(image=name):
+                self.assertEqual(
+                    unowned,
+                    [],
+                    f"{name} reaches these elements but image_paths does not "
+                    f"own them, so a change to one never builds {name}",
+                )
+
     def test_cross_image_ownership_matches_the_layering_rule(self):
         """Only images layered on base may own another image's files, and
         exactly base's OCI element and record (they change the generated
@@ -337,6 +368,70 @@ class PathOwnershipTests(unittest.TestCase):
             "canary_image is not a published image, so a shared-path change "
             "would select a target that cannot be built",
         )
+
+    def test_printing_paths_cover_every_reachable_printing_element_and_asset(self):
+        """Every element, local file, include, and patch reachable from the
+        printing targets must match `printing_paths` so `just changed-targets`
+        selects `printing: true` and `PR builds` gates the change (#656)."""
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_catalog_element_reachability import dependency_closure
+
+        prefixes = TARGETS["printing_paths"]
+
+        def matches(path: str) -> bool:
+            return any(
+                path.startswith(p) if p.endswith("/") else path == p
+                for p in prefixes
+            )
+
+        printing_roots = {
+            "oci/printing-runtime-layer.bst",
+            "printing/base.bst",
+            "printing/foomatic-db.bst",
+            "printing/mutool.bst",
+        }
+        required = {
+            *(f"elements/{rel}" for rel in dependency_closure(printing_roots)),
+            *(
+                str(p.relative_to(ROOT))
+                for p in (ROOT / "elements" / "printing").rglob("*")
+                if p.is_file()
+            ),
+            *(
+                str(p.relative_to(ROOT))
+                for p in (ROOT / "patches" / "printing").rglob("*")
+                if p.is_file()
+            ),
+            "include/slim-printing.yml",
+        }
+        unowned = sorted(path for path in required if not matches(path))
+        self.assertEqual(
+            unowned,
+            [],
+            "printing elements or assets not matched by `printing_paths` in "
+            f"elements/targets.json: {unowned}",
+        )
+
+    def test_printing_paths_keep_the_paths_the_old_pr_trigger_watched(self):
+        """The old `pull_request` trigger watched the runtime-layer workflow
+        and the apt-update action; a change to either must still select the
+        printing PR build (#669)."""
+        prefixes = TARGETS["printing_paths"]
+
+        def matches(path: str) -> bool:
+            return any(
+                path.startswith(p) if p.endswith("/") else path == p
+                for p in prefixes
+            )
+
+        for path in (
+            ".github/workflows/printing-runtime-layer.yml",
+            ".github/actions/apt-update/action.yml",
+        ):
+            self.assertTrue(
+                matches(path),
+                f"{path} does not trigger the printing PR build",
+            )
 
 
 if __name__ == "__main__":

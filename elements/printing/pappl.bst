@@ -11,8 +11,13 @@ sources:
 - kind: git_repo
   url: github:michaelrsweet/pappl.git
   # renovate: datasource=github-tags depName=michaelrsweet/pappl
-  track: v1.4.12
-  ref: v1.4.12-0-g6db8e137557ad84662e78d24fdb2a591c621f4ac
+  track: v1.4.13
+  ref: v1.4.13-0-g33e5c2fd340d4b65631e60df235ae744551df8d5
+# listener-pause.patch is the v1.4.x fix for michaelrsweet/pappl#457: v1.4.13
+# paused the listening sockets after every accepted client, so each new
+# connection waited for the 30-second poll timeout. The fix is upstream commit
+# b96c430, not yet in a release (newest upstream tag is v1.4.13). Drop the patch
+# once a release containing b96c430 is pinned.
 - kind: patch_queue
   path: patches/printing/pappl
 

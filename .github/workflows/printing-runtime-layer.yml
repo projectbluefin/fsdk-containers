@@ -3,19 +3,12 @@ name: Printing runtime layer
 # Builds oci/printing-runtime-layer.bst -- the shared, slimmed printing
 # runtime (CUPS, cups-filters, ghostscript, PAPPL, python3, bash) -- and
 # publishes it as an OCI base layer: ghcr.io/<owner>/printing-runtime-layer.
-# Pull requests build and smoke-test without registry or OIDC permissions.
-# Publication runs only on main pushes, schedules, and explicit dispatches.
-# Consumer contract: docs/skills/printing-base.md.
+# Pull requests build and smoke-test in build.yml (`pr-build-printing`, gated
+# by `printing_paths` in elements/targets.json and required via `PR builds`),
+# without registry or OIDC permissions. Publication runs only on main pushes,
+# schedules, and explicit dispatches. Consumer contract: docs/skills/printing-base.md.
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/printing-runtime-layer.yml'
-      - 'elements/**'
-      - 'include/**'
-      - 'patches/**'
-      - 'project.conf'
-      - 'Justfile'
   push:
     branches: [main]
   schedule:
@@ -24,7 +17,7 @@ on:
 
 concurrency:
   group: printing-runtime-layer-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions: {}
 
@@ -33,35 +26,7 @@ env:
   SIGNER: https://github.com/${{ github.repository }}/.github/workflows/printing-runtime-layer.yml@${{ github.ref }}
 
 jobs:
-  verify:
-    if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
-        with:
-          tool: just
-      - name: Build and smoke-test without publication
-        run: |
-          set -euo pipefail
-          just build-printing-runtime-layer
-          IMAGE_ID="$(podman pull -q oci:.build-out)"
-          podman run --rm --network none "${IMAGE_ID}" /usr/bin/gs --version
-          podman run --rm --network none "${IMAGE_ID}" /usr/bin/python3 -c 'import ssl'
-          podman run --rm --network none "${IMAGE_ID}" /usr/bin/bash -ec \
-            'test -x /usr/bin/catatonit; test -x /usr/bin/dbus-daemon'
-
   build:
-    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -83,14 +48,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: just
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: ./.github/actions/apt-update
       - name: Install host requirements
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
+        run: sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
 
       - name: Resolve key and tags
         id: tags
@@ -126,8 +90,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Build the shared printing runtime layer
         run: just build-printing-runtime-layer
@@ -151,14 +115,14 @@ jobs:
               if [[ "${tag}" == "${KEY_TAG}" ]]; then
                 continue
               fi
-              skopeo copy --authfile "${AUTH}" --preserve-digests "docker://${LAYER_REPO}@${DIGEST}" "docker://${LAYER_REPO}:${tag}"
+              scripts/retry-backoff.sh skopeo copy --authfile "${AUTH}" --preserve-digests "docker://${LAYER_REPO}@${DIGEST}" "docker://${LAYER_REPO}:${tag}"
               echo "==> copied ${LAYER_REPO}@${DIGEST} -> ${LAYER_REPO}:${tag}"
             done
           else
             IMAGE_ID="$(podman pull -q oci:.build-out)"
             FIRST_TAG=""
             for tag in ${TAGS}; do
-              podman push "${IMAGE_ID}" "${LAYER_REPO}:${tag}"
+              scripts/retry-backoff.sh podman push "${IMAGE_ID}" "${LAYER_REPO}:${tag}"
               echo "==> pushed ${LAYER_REPO}:${tag}"
               if [[ -z "${FIRST_TAG}" ]]; then
                 FIRST_TAG="${tag}"
@@ -188,7 +152,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Log in to ghcr
         env:
@@ -197,8 +161,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.docker
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin
-          echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
 
       - name: Assemble multi-arch index, sign, and verify
         env:
@@ -214,7 +178,7 @@ jobs:
           # Always assemble from immutable same-run architecture tags, never stale mutable aliases
           DIGEST=""
           for tag in ${TAGS}; do
-            docker buildx imagetools create -t "${LAYER_REPO}:${tag}" \
+            scripts/retry-backoff.sh docker buildx imagetools create -t "${LAYER_REPO}:${tag}" \
               --annotation "index:org.opencontainers.image.ref.name=${LAYER_REPO}:${tag}" \
               "${LAYER_REPO}:x86_64-run-${RUN_ID}" "${LAYER_REPO}:aarch64-run-${RUN_ID}"
             d="$(skopeo inspect --authfile "${HOME}/.docker/config.json" "docker://${LAYER_REPO}:${tag}" | jq -r '.Digest')"

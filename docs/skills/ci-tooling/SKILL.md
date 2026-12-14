@@ -1,7 +1,7 @@
 ---
 name: ci-tooling
-version: "1.7"
-last_updated: 2026-10-25
+version: "1.9"
+last_updated: 2026-12-11
 id: ci-tooling
 one_line_purpose: Write and debug the GitHub Actions workflows that build and publish images.
 entry_point: docs/skills/ci-tooling/SKILL.md
@@ -57,6 +57,12 @@ for both diff consumers. PR builds stay PR-only; publishing jobs allow only push
 and dispatch events. Keep the queue's temporary `github.ref` in the concurrency
 group. See GitHub's [merge_group reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group).
 
+`PR builds` aggregates changed-target selection and the PR-only build jobs into
+one stable check. It accepts skipped builds but fails on failed or cancelled
+dependencies; on merge groups the builds are skipped, so the PR run is the
+actual build gate. A maintainer must configure this check as required. Printing
+is gated via `pr-build-printing`; the separate brew nspawn workflow is excluded.
+
 ### Prow reviewer-request failures are not build failures
 
 If `prow / prow` fails with `could not request reviewers` and HTTP 422
@@ -76,28 +82,27 @@ run; a new head must still pass its own applicable checks.
 
 ### Action pins — always use SHA, never mutable tags
 
-Every `uses:` line must reference a full commit SHA. Never use `@v2` or `@main`.
+Pin every `uses:` line to a full commit SHA and use its exact release tag in the
+version comment. A moving major tag can stop resolving to the pin and fail the audit.
 
 ```yaml
 # correct
-- uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2
+- uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
 
 # wrong — mutable tag, supply-chain risk
 - uses: taiki-e/install-action@v2
 ```
 
-These examples illustrate SHA pinning; they are not the source of truth for
-current action versions. When reusing an action, copy its current pin from
-[the workflows](../../../.github/workflows/). When updating workflow pins,
-refresh matching examples here too.
+The exception is a first-party `projectbluefin/actions` `v1` pin, which keeps
+its full SHA and adds an inline `ref-version-mismatch` suppression with the
+reason above it: see [workflow-structure.md](references/workflow-structure.md).
+
+Copy pins from [the workflows](../../../.github/workflows/), not these examples; refresh the examples when a pin changes.
 
 ### Installing `just` — taiki-e/install-action, not snap/cargo/apt
 
-```yaml
-- uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2
-  with:
-    tool: just
-```
+Install `just` with `taiki-e/install-action` at its pinned SHA
+(`with: tool: just`), never snap, cargo, or apt.
 
 ### `sudo` scope
 
@@ -210,10 +215,11 @@ inside `oci-images.yml`'s verify job, which holds `packages: write`,
 **wheel** hash, and the flag makes an sdist fallback impossible even if a wheel
 hash is ever dropped.
 
-The `custom.regex` manager in `renovate.json` rewrites only the `==` version,
-never the hashes, so a version bump needs refreshed hashes before the required
-validation job can pass. Renovate's own automerge setting does not prevent the
-hive from merging trusted-bot PRs; do not rely on review as the hash gate.
+Renovate's `pip_requirements` manager (enabled in `renovate.json` for
+`.github/requirements/*.txt`) regenerates hashes with `hashin` on a version bump.
+A bump that adds or drops a transitive dependency still needs the manual
+procedure below (whole closure must be hashed). Renovate's automerge setting does
+not stop the hive merging trusted-bot PRs; do not rely on review as gate.
 
 1. Re-resolve the transitive closure in a throwaway venv. A bump can add or
    drop a dependency and `--require-hashes` needs the *whole* closure:
@@ -224,10 +230,10 @@ hive from merging trusted-bot PRs; do not rely on review as the hash gate.
    $ /tmp/reqgen/bin/pip freeze
    ```
 
-2. Emit one line per requirement from the PyPI JSON API. The committed
-   selection is `py3-none-any` wheels + `manylinux` wheels + the sdist: the
-   runners are `ubuntu-24.04` / `ubuntu-24.04-arm` (glibc), so musllinux,
-   macOS and Windows wheels are deliberately excluded.
+2. Emit one block per requirement from the PyPI JSON API, each `--hash=` on its
+   own ` \`-continued line (Renovate skips a requirement whose hashes share its
+   line, #581). Keep `py3-none-any` + `manylinux` wheels + sdist only: runners
+   are glibc `ubuntu-24.04`/`-arm`, so musllinux/macOS/Windows are excluded.
 
    ```console
    $ python3 - <<'EOF'
@@ -239,7 +245,7 @@ hive from merging trusted-bot PRs; do not rely on review as the hash gate.
        hashes = [u["digests"]["sha256"] for u in urls
                  if u["filename"].endswith(("-none-any.whl", ".tar.gz"))
                  or "manylinux" in u["filename"]]
-       print(f"{pkg}=={ver} " + " ".join(f"--hash=sha256:{h}" for h in hashes))
+       print(" \\\n".join([f"{pkg}=={ver}", *(f"    --hash=sha256:{h}" for h in hashes)]))
    EOF
    ```
 
@@ -251,7 +257,7 @@ hive from merging trusted-bot PRs; do not rely on review as the hash gate.
    $ ls /tmp/reqcheck   # every entry must be a .whl, never a .tar.gz
    ```
 
-Do not hand-patch one hash out of the Renovate diff. Regenerate the whole line:
+Do not hand-patch one hash out of the Renovate diff. Regenerate the whole block:
 a version bump changes every per-platform wheel hash, not just one.
 
 ### Triggering Workflows (Pushes vs. Repository Dispatch)
@@ -417,9 +423,7 @@ done
 just bst build "oci/{{image_name}}.bst"
 ```
 
-If `validate` or `verify` start exhibiting the same intermittent failure,
-apply the same external fetch retry loop there rather than reaching for
-`--network-retries`.
+If `validate` or `verify` show the same intermittent failure, retry the fetch externally rather than using `--network-retries`.
 
 ## Common Rationalizations
 
@@ -466,14 +470,13 @@ Workflow regression tests must match a discovery pattern in `image-catalog.yml`
 and the Justfile (for example, `test_catalog*.py`); `test_catalog_gate_coverage.py`
 rejects modules that no gate discovers.
 
-- [ ] Every `uses:` line has a full 40-char SHA and a `# vX` comment
+- [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment, or, for a first-party `projectbluefin/actions` `v1` pin, the inline `ref-version-mismatch` exception explained in [workflow-structure.md](references/workflow-structure.md)
 - [ ] Required checks run on every PR and `merge_group`; do not path-filter PRs.
   Keep filtered `push` triggers where appropriate. See [GitHub's merge group event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group).
 - [ ] `actionlint` passes (`actionlint` locally, or the `actionlint` workflow)
 - [ ] `Audit GitHub Actions` (zizmor) passes in CI, or run `zizmor --min-severity=medium --min-confidence=medium .` locally and with `--no-config`: fix findings or document an inline exception; never pin exceptions to lines or whole files.
 - [ ] `just verify` passes locally (or in CI) after workflow changes
 - [ ] `just changed-targets <base> HEAD` selects the targets you expect
-- [ ] No new mutable action refs introduced
 - [ ] No new secret name: automation writes go through Mergeraptor
 - [ ] `pip download --no-deps --require-hashes --only-binary=:all: -r .github/requirements/verify.txt -d <tmp>` yields only `.whl` files
 
@@ -492,5 +495,6 @@ any batching of the publish path must loop `oras`/`cosign` in shell instead
 
 ## Reference material
 
+- [`references/retrying-registry-publishing.md`](references/retrying-registry-publishing.md) — Retry transient errors while publishing shared registry artifacts.
 - [`references/workflow-structure.md`](references/workflow-structure.md) — CI Tooling — Workflow Structure
 - [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations

@@ -5,7 +5,7 @@ Every published image tag comes from two pieces of the Justfile: the
 `ref:` in `elements/freedesktop-sdk.bst`, and the `tags` recipe, which turns
 that release into the tag set. `oci-images.yml` publishes every line `just tags`
 prints and treats the last line as the immutable point-release tag it skips
-when already published; `vulnerability-scan.yml` scans that same last line.
+when already published; `vulnerability-scan.yml` scans the first (rolling) line.
 
 A regression here mis-tags every image at once (a `latest` tag, a lost minor
 line, or the minor line treated as the immutable point tag), and nothing
@@ -160,8 +160,8 @@ class TagsRecipeTest(unittest.TestCase):
         self.assertEqual(self.tags("26.08"), ["26.08"])
 
     def test_last_line_is_the_immutable_tag(self):
-        # oci-images.yml and vulnerability-scan.yml read `just tags | tail -1`
-        # as the point tag; the minor line must never be last when they differ.
+        # oci-images.yml reads `just tags | tail -1` as the point tag.
+        # The minor line must never be last when the tags differ.
         for version in ("25.08.15", "26.08.0", "26.08beta.2", "26.08rc.1"):
             with self.subTest(version=version):
                 self.assertEqual(self.tags(version)[-1], version)

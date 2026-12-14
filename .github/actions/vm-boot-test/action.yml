@@ -13,6 +13,8 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/apt-update
+
     # QEMU loads efi-virtio.rom for the consumer's `if=virtio` topology;
     # ipxe-qemu provides that ROM on both architectures.
     - name: Install QEMU and UEFI firmware
@@ -21,7 +23,6 @@ runs:
         ARCH: ${{ inputs.arch }}
       run: |
         set -euo pipefail
-        sudo apt-get update
         case "${ARCH}" in
           x86_64)  sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf ipxe-qemu ;;
           aarch64) sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu ;;
