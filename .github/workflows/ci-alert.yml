@@ -58,7 +58,7 @@ jobs:
         id: find
         # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
         # Without this, every PR fails the audit from each v1 move until Renovate's next run.
-        uses: projectbluefin/actions/actions/find-alert-issue@23cbbfe2854016228ed2e65731764ab8f3be228e # v1 # zizmor: ignore[ref-version-mismatch]
+        uses: projectbluefin/actions/actions/find-alert-issue@6ba194f5ba8bc1cb40e24b51a5cf9f98aa649aea # v1 # zizmor: ignore[ref-version-mismatch]
         with:
           title: "[CI] ${{ github.event.workflow_run.name }} failed on main"
 
