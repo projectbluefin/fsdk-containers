@@ -114,7 +114,7 @@ jobs:
             RESP="$(gh api "orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${pkg}/versions" 2>&1)"
             RC=$?
             set -e
-            if [[ "${RC}" -ne 0 ]] && printf '%s' "${RESP}" | grep -qi 'not found'; then
+            if [[ "${RC}" -ne 0 ]] && grep -qi 'not found' <<< "${RESP}"; then
               echo "== skipping unpublished package: ${pkg}"
             else
               EXISTING+=("${pkg}")
@@ -123,10 +123,10 @@ jobs:
           FILTERED="$(printf '%s\n' "${EXISTING[@]}" | paste -sd, -)"
           echo "==> cleaning: ${FILTERED}"
           echo "list=${FILTERED}" >> "$GITHUB_OUTPUT"
-          if printf '%s\n' "${EXISTING[@]}" | grep -qx printing-base-devel; then
+          if grep -qx printing-base-devel < <(printf '%s\n' "${EXISTING[@]}"); then
             echo "printing=true" >> "$GITHUB_OUTPUT"
           fi
-          if printf '%s\n' "${EXISTING[@]}" | grep -qx printing-runtime-layer; then
+          if grep -qx printing-runtime-layer < <(printf '%s\n' "${EXISTING[@]}"); then
             echo "runtime_layer=true" >> "$GITHUB_OUTPUT"
           fi
 
