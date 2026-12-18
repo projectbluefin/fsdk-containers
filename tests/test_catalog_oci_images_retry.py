@@ -17,7 +17,7 @@ class OciImagesRetryTest(unittest.TestCase):
 
     def test_push_is_retried(self):
         self.assertRegex(
-            WORKFLOW, r"scripts/retry-backoff\.sh just tag-push")
+            WORKFLOW, r"scripts/retry-backoff\.sh just push-staging")
 
     def test_manifest_staging_probe_is_retried(self):
         self.assertRegex(

@@ -1,7 +1,7 @@
 name: GHCR cleanup
 
-# This repo publishes 9 manifest packages plus 18 per-architecture staging
-# packages (base-x86_64, base-aarch64, ...), and every FSDK point release adds
+# Each OCI image publishes to a single GHCR package (multi-arch index plus
+# same-repo per-arch `staging-<arch>` tags), and every FSDK point release adds
 # another layer set to each. The org-wide cleanup in projectbluefin/actions
 # covers the bluefin, dakota and common families only, so nothing here was
 # ever pruned.
@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          LIST="$(jq -r '[.oci_images[] | ., "\(.)-x86_64", "\(.)-aarch64"] + ["printing-base-devel", "printing-runtime-layer"] | join(",")' elements/targets.json)"
+          LIST="$(jq -r '.oci_images + ["printing-base-devel", "printing-runtime-layer"] | join(",")' elements/targets.json)"
           echo "==> candidate packages: ${LIST}"
 
           # Probe the token's package-list permission ONCE, before the
@@ -114,7 +114,7 @@ jobs:
             RESP="$(gh api "orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${pkg}/versions" 2>&1)"
             RC=$?
             set -e
-            if [[ "${RC}" -ne 0 ]] && printf '%s' "${RESP}" | grep -qi 'not found'; then
+            if [[ "${RC}" -ne 0 ]] && grep -qi 'not found' <<< "${RESP}"; then
               echo "== skipping unpublished package: ${pkg}"
             else
               EXISTING+=("${pkg}")
@@ -123,10 +123,10 @@ jobs:
           FILTERED="$(printf '%s\n' "${EXISTING[@]}" | paste -sd, -)"
           echo "==> cleaning: ${FILTERED}"
           echo "list=${FILTERED}" >> "$GITHUB_OUTPUT"
-          if printf '%s\n' "${EXISTING[@]}" | grep -qx printing-base-devel; then
+          if grep -qx printing-base-devel < <(printf '%s\n' "${EXISTING[@]}"); then
             echo "printing=true" >> "$GITHUB_OUTPUT"
           fi
-          if printf '%s\n' "${EXISTING[@]}" | grep -qx printing-runtime-layer; then
+          if grep -qx printing-runtime-layer < <(printf '%s\n' "${EXISTING[@]}"); then
             echo "runtime_layer=true" >> "$GITHUB_OUTPUT"
           fi
 

@@ -12,14 +12,14 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/build.yml"
 
 
-def enabled(condition, event, any_oci=True, printing=True, vm_guest=True):
+def enabled(condition, event, any_oci=True, printing=True, matrix_any_oci=True):
     """Evaluate the workflow's simple event and changed-target conditions."""
     expression = condition.replace("always()", "True")
     values = {
         "github.event_name": event,
         "needs.changed-targets.outputs.any_oci": str(any_oci).lower(),
         "needs.changed-targets.outputs.printing": str(printing).lower(),
-        "needs.changed-targets.outputs.vm_guest": str(vm_guest).lower(),
+        "needs.matrix.outputs.any_oci": str(matrix_any_oci).lower(),
     }
     for name, value in values.items():
         expression = expression.replace(name, repr(value))
@@ -47,19 +47,20 @@ class MergeQueueTests(unittest.TestCase):
 
     def test_existing_event_job_selection(self):
         self.assertEqual({"validate", "changed-targets", "pr-build-oci",
-                          "pr-build-printing", "pr-guest-contract",
-                          "pr-build-vm-guest", "pr-builds"},
+                          "pr-build-printing", "pr-builds"},
                          self.active_jobs("pull_request"))
         self.assertEqual({"validate", "changed-targets", "pr-builds"},
                          self.active_jobs("pull_request", any_oci=False,
-                                          printing=False, vm_guest=False))
+                                          printing=False))
         self.assertEqual({"validate", "changed-targets", "pr-build-printing", "pr-builds"},
                          self.active_jobs("pull_request", any_oci=False,
-                                          printing=True, vm_guest=False))
+                                          printing=True))
         for event in ("push", "repository_dispatch", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.assertEqual({"matrix", "oci-images", "vm-guest", "summary"},
+                self.assertEqual({"matrix", "oci-images", "summary"},
                                  self.active_jobs(event))
+                self.assertEqual({"matrix", "summary"},
+                                 self.active_jobs(event, matrix_any_oci=False))
         self.assertEqual(set(), self.active_jobs("unexpected_event"))
 
     def test_pr_builds_aggregate_dependency_results(self):
@@ -69,8 +70,6 @@ class MergeQueueTests(unittest.TestCase):
             "CHANGED_TARGETS": "changed-targets",
             "OCI_BUILD": "pr-build-oci",
             "PRINTING_BUILD": "pr-build-printing",
-            "GUEST_CONTRACT": "pr-guest-contract",
-            "VM_BUILD": "pr-build-vm-guest",
         }
         self.assertEqual(set(expected.values()), set(job["needs"]))
         for variable, dependency in expected.items():

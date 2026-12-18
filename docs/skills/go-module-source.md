@@ -94,7 +94,7 @@ Traps observed:
   mixed element: a new project commit with dependency refs derived from the
   old anchors. Either refresh the anchors, generated `modules.txt`, and build
   metadata as one version bump, or restore the original project `ref:` after
-  tracking. `kubestellar-hive/hive-bin.bst` is the latter case.
+  tracking. `volcano/volcano.bst` is an example of a complex multi-module Go element.
 
 ## The `vendor/modules.txt` trap — ship your own for anything non-trivial
 

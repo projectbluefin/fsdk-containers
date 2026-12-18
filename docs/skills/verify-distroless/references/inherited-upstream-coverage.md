@@ -29,7 +29,7 @@ our base artifacts before we ever compose an OCI image.
 ## Graph validation
 
 Before any image is built, `just validate` enumerates every OCI image from
-`elements/targets.json` plus `podman-vm/podman-vm-efi.bst` and runs
+`elements/targets.json` and runs
 `bst show --deps all` over them. This is the local equivalent of upstream
 graph inspection: it resolves the element graph, confirms the pinned FSDK
 junction and its overrides are valid, and surfaces patch failures or renamed

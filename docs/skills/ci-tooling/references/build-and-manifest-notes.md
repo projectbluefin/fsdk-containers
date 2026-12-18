@@ -78,23 +78,20 @@ Facts this repository learned the hard way, from the `v25.08.15` release:
   guard that only checks the disk name never notices the orphaned sidecar.
   The release stays wedged until someone deletes the asset by hand.
 
-The rules that follow, implemented in `just publish-podman-vm`:
+The general rules for multi-asset transactional publication:
 
-1. **Preflight.** Every file exists and is under the 2 GiB limit before
-   anything is uploaded. Assets that cannot fit are compressed
-   (`just compress-podman-vm`), never skipped.
+1. **Preflight.** Every file exists and is under the registry/release limit
+   before anything is uploaded.
 2. **Rollback.** Record every asset uploaded by this invocation and delete
    them again on any later failure (`trap ... ERR`), so a failed run leaves
-   the release exactly as it found it.
+   the destination exactly as it found it.
 3. **Repair, without weakening immutability.** A complete asset set is never
    overwritten. A partial set is debris from a failed publish, not a
    published artifact: delete the orphans and republish the full set.
-4. **Post-verify.** Re-read the release and require every expected name at
+4. **Post-verify.** Re-read the destination and require every expected name at
    its expected byte size, else roll back and fail.
-5. **Cross-architecture completeness.** A `verify-release` job with
-   `needs: build` and `if: always()` fails the run when the point-release tag
-   is missing any asset for either architecture. Publication stays per leg;
-   only the check is aggregate, so nothing is stranded.
+5. **Cross-architecture completeness.** Keep publication per leg and gate
+   completeness in an aggregate check with `needs: build` and `if: always()`.
 
 Never paper over any of this with `continue-on-error`: a half-published
 release looks like success to consumers and is worse than a clean failure.

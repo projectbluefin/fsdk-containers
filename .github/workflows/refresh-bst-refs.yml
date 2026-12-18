@@ -36,7 +36,7 @@ jobs:
     # was never refreshed (confirmed reproducing on #156: this job "skipped",
     # then `Build images` failed on a checksum mismatch).
     if: github.event.pull_request.user.login == 'mergeraptor[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 30 minutes was not enough: `bst source track` runs per-arch over every
     # changed element, and the volcano element alone carries 235 go_module
     # sources. A Renovate volcano bump hit this ceiling, was cancelled, and

@@ -23,7 +23,7 @@ each, measured, and generalised the reusable parts into `include/`.
 | --- | --- | --- | --- | --- |
 | **JVM** | `jmods`, `ct.sym`, `src.zip`, `include/`, `man/`, JDK dev binaries (`javac`, `jshell`, `jdb`) | `java`, `keytool`, JRE runtime | 429 → 334 MB uncompressed, 243 → 158.6 MB gzip | opensearch, jre |
 | **Python** | test suite, `ensurepip`, `tkinter`/`idlelib`, `lib2to3`, `pydoc_data`, `config-*`, `.a` archives | interpreter + stdlib, tzdata, CA certs | (see below) | python, cloud-custodian, in-toto |
-| **Node** | devDependencies, bundled test suites, source maps, prebuilt binaries for other platforms | `node`, production `node_modules`, system ICU (see below) | measure per image | node, kubestellar-hive, review-runtime |
+| **Node** | devDependencies, bundled test suites, source maps, prebuilt binaries for other platforms | `node`, production `node_modules`, system ICU (see below) | measure per image | node, review-runtime |
 | **Go** | confirm `-trimpath` / `-buildvcs=false`; strip symbols only if debuggability allows | the single static binary | usually already minimal | skopeo, buildah, lab-runner |
 | **C daemons** | what FSDK split-rules already cover vs what leaks through the runtime domain | the daemon binary + its libs | check valkey/nginx/postgres/mariadb | valkey, nginx, postgres, mariadb |
 | **Git** (`include/slim-git.yml`) | perl (`usr/lib/perl5`, `perl*` + perl CLIs), gitweb, perl-scripted porcelain (svn/cvs/arch, send-email, instaweb, request-pull) | git + its C builtins and `git-remote-http(s)` | review-runtime 337.2 → 276.5 MB unpacked (−60.7), 122.8 → 106.7 MB gzip | review-runtime, lab-runner |
