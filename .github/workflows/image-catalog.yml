@@ -32,6 +32,7 @@ on:
       - 'docs/skills/ci-tooling/**'
       - 'README.md'
       - 'Justfile'
+      - 'just/**'
 
 permissions: {}
 

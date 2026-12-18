@@ -35,7 +35,8 @@
     "elements/freedesktop-sdk.bst",
     "elements/gnome-build-meta.bst",
     "elements/plugins/",
-    ".github/workflows/",
+    ".github/workflows/build.yml",
+    ".github/workflows/oci-images.yml",
     "catalog/schema.json",
     "scripts/catalog.py",
     "scripts/generate_image_elements.py",
@@ -46,7 +47,7 @@
   "$comment_printing_paths": "The shared printing base and runtime layer (docs/skills/printing-base.md) are not distroless catalog OCI images and have their own publication workflows (`printing-base.yml` and `printing-runtime-layer.yml`), so they get their own path set. `pr-build-printing` builds `oci/printing-runtime-layer.bst` (which compiles `pappl`, `pappl-retrofit`, and the patched FSDK printing stack and runs the `slim-printing` gate), builds the opt-in printing stacks (`printing/foomatic-db.bst` and `printing/mutool.bst`), and smoke-tests the runtime layer under `PR builds` without registry or signing permissions.",
   "printing_paths": [
     "project.conf",
-    "Justfile",
+    "just/printing.just",
     "elements/printing/",
     "elements/oci/printing-runtime-layer.bst",
     "elements/base/",

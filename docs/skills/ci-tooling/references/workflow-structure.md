@@ -197,7 +197,7 @@ gate is scoped by path ownership declared in `elements/targets.json`:
 | Key | Meaning |
 |---|---|
 | `image_paths` | prefixes each image owns; touching one selects that image |
-| `shared_paths` | project-wide files (`project.conf`, `include/`, the FSDK junction, `Justfile`, workflows) — these select `canary_image` instead of all seven |
+| `shared_paths` | project-wide files (`project.conf`, `include/`, the FSDK junction, core `Justfile`, `build.yml`, `oci-images.yml`) — these select `canary_image` instead of all images; unrelated workflows and lane modules (`just/printing.just`, `just/brew.just`, `just/info.just`) do not trigger OCI builds |
 | `canary_image` | the image every other image is carved from (`base`) |
 | `printing_paths` | selects the shared printing runtime layer + opt-in printing stacks build and smoke test |
 

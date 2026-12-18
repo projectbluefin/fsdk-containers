@@ -136,9 +136,16 @@ def _discovery_patterns(text):
     }
 
 
+def _just_sources():
+    yield JUSTFILE
+    just_dir = ROOT / "just"
+    if just_dir.is_dir():
+        yield from sorted(just_dir.glob("*.just"))
+
+
 def _sources():
     """Every committed file that can invoke the Python test suite."""
-    yield JUSTFILE
+    yield from _just_sources()
     yield from _workflow_sources()
 
 
@@ -157,7 +164,9 @@ def _ci_patterns():
         invoked_recipes |= {
             match.group("recipe") for match in JUST_CALL_RE.finditer(text)
         }
-    recipes = _just_recipes(JUSTFILE.read_text())
+    recipes = {}
+    for just_src in _just_sources():
+        recipes.update(_just_recipes(just_src.read_text()))
     patterns |= _discovery_patterns(_recipe_text(invoked_recipes, recipes))
     return patterns
 

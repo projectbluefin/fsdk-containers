@@ -21,7 +21,7 @@ class BrewVersionPinTest(unittest.TestCase):
         self.assertEqual(artifact, track)
 
     def test_justfile_reads_the_pin_instead_of_restating_it(self):
-        justfile = (ROOT / "Justfile").read_text()
+        justfile = (ROOT / "just" / "brew.just").read_text()
         self.assertNotRegex(justfile, r'(?m)^brew_version := "')
         self.assertRegex(
             justfile,
