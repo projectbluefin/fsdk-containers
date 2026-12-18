@@ -12,7 +12,7 @@ sources:
   # against https://nodejs.org/dist/vX.Y.Z/SHASUMS256.txt.
 - kind: tar
   url: https://nodejs.org/dist/v%{node_version}/node-v%{node_version}.tar.gz
-  ref: 8f9969be7f77b5814ac1981cd1f1c1b5bb1dce45f48f9d7632670f41611c648c
+  ref: 3808a6e303b9b02b02e559560489b21ea4e893defa0fbe2e99340ca551b928aa
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
@@ -62,7 +62,7 @@ variables:
   # `node` versioning only proposes releases from an LTS-stable line, so this
   # follows the LTS schedule rather than the odd-numbered Current line.
   # renovate: datasource=node-version depName=node versioning=node
-  node_version: 26.15.0
+  node_version: 26.15.1
   hardening-flags: ""
   (?):
   - arch == "x86_64":
