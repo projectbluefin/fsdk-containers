@@ -379,9 +379,13 @@ images are reused without re-pushing, independent of runner compressor changes.
    `printer_app_start_countme "$state" "$app"` immediately before supervision;
    the shared cleanup stops it without making reporting a fatal child. Persist
    `/var/lib/<app>` across restarts: `.countme_day` tracks UTC reporting days,
-   while `.countme.lock` must retain its inode. This counts reporting app
-   installations, never hosts, printers or jobs. Python and CA runtime
-   dependencies belong to `printing/entrypoint-common.bst`, not individual
+   while `.countme.lock` must retain its inode. Create `.countme_disabled` in
+   STATE (`/var/lib/<app>` inside the container) to opt out; ChairLift persists
+   STATE at `~/printer-workspaces/<family>/<name>`. See the
+   [countme opt-out instructions](https://docs.projectbluefin.io/analytics).
+   This counts reporting app installations, never hosts, printers or jobs.
+   Python and CA runtime dependencies come from `printing/runtime-stack.bst`,
+   which includes `printing/entrypoint-common.bst`, not from individual
    consumers, including otherwise Python-free Gutenprint. Validate offline with
    `python3 -m unittest discover -s tests -p 'test_printing_runtime_layer_countme.py'`;
    never send valid production test pings or add telemetry PIDs to `wait -n`.

@@ -83,8 +83,10 @@ as a noncritical direct Python child and stores `printer_app_countme_pid`.
 `printer_app_stop_countme` terminates and reaps it; repeated stops are safe.
 The supervisor calls stop on every cleanup path, but never starts reporting
 automatically and never includes it in the fatal `wait -n` child list.
-`printing/entrypoint-common.bst` supplies Python and CA certificates even for an
-otherwise Python-free consumer such as Gutenprint.
+`printing/runtime-stack.bst` supplies Python and CA certificates and depends on
+`printing/entrypoint-common.bst`, which installs the shared entrypoint and
+countme client. This also covers otherwise Python-free consumers such as
+Gutenprint.
 
 The metric is **active reporting app installations per UTC calendar day**, not
 unique hosts, physical printers, or print jobs. APP must be exactly
@@ -104,6 +106,9 @@ skip reporting without affecting printing. A backwards clock does not recount
 an earlier day. State loss can recount; a lost acknowledgement cannot guarantee
 exactly-once delivery. Keep `/var/lib/<app>` persisted (ChairLift binds
 `~/printer-workspaces/<family>/<name>`) across disable/re-enable cycles.
+To opt out, create `.countme_disabled` in STATE (`/var/lib/<app>` inside the
+container). See the
+[countme opt-out instructions](https://docs.projectbluefin.io/analytics).
 
 Run the host-only behavioral regression with
 `python3 -m unittest discover -s tests -p 'test_printing_runtime_layer_countme.py'`.
