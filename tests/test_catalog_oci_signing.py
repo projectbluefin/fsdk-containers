@@ -30,6 +30,10 @@ elif [[ "$*" == *--raw* ]]; then
   echo "$ref"
 elif [[ "$*" == *--no-tags* && "$ref" == docker://ghcr.io/example/base:26.08.4 ]]; then
   test -f "$POINT"
+elif [[ "$*" == *--no-tags* && "$ref" == docker://ghcr.io/example/base:staging-x86_64 ]]; then
+  printf '{"Digest":"sha256:staging-x86_64"}\\n'
+elif [[ "$*" == *--no-tags* && "$ref" == docker://ghcr.io/example/base:staging-aarch64 ]]; then
+  printf '{"Digest":"sha256:staging-aarch64"}\\n'
 fi
 ''',
             'docker': '''echo "docker $*" >> "$LOG"
@@ -155,8 +159,9 @@ fi''',
         self.assertEqual(outputs['second_tag'], '26.08.4')
         log = self.log.read_text()
         for arch in ('x86_64', 'aarch64'):
-            self.assertEqual(log.count(f'--raw --creds test:test docker://ghcr.io/example/base-{arch}:26.08\n'), 2)
-            self.assertNotIn(f'--raw --creds test:test docker://ghcr.io/example/base-{arch}:26.08.4\n', log)
+            self.assertEqual(log.count(f'--no-tags --creds test:test docker://ghcr.io/example/base:staging-{arch}\n'), 1)
+            self.assertNotIn(f'docker://ghcr.io/example/base-{arch}:26.08.4', log)
+            self.assertIn(f'ghcr.io/example/base@sha256:staging-{arch}', log)
         indexes = [line for line in log.splitlines() if line.startswith('docker ')]
         self.assertEqual(len(indexes), 2)
         for index in indexes:

@@ -1,8 +1,8 @@
 """Every BuildStream element file must be reachable from a published target.
 
 Roots are the OCI images declared in ``elements/targets.json``, the
-``oci/brew-nspawn.bst`` image, the ``podman-vm/podman-vm-efi.bst`` VM guest
-element, and the junctions named in ``project.conf``. The walk is static
+``oci/brew-nspawn.bst`` image, the printing artifact elements, and the
+junctions named in ``project.conf``. The walk is static
 (regex over ``depends:``/``build-depends:`` filenames) so it runs without a
 BuildStream environment — unlike ``just validate``, which needs ``bst``.
 
@@ -31,7 +31,7 @@ ROOT = Path(__file__).parents[1]
 ELEMENTS = ROOT / "elements"
 
 # Intentionally inert spike element files (fleet batch, issue #146; volcano
-# and kubestellar-hive gated on #144). Keys are paths relative to
+# gated on #144). Keys are paths relative to
 # ``elements/``. A spike file graduating to a real image must be removed
 # from this registry in the same PR that wires it into a published target —
 # and only that file: ``node/node.bst`` and ``node/node-stack.bst``
@@ -45,10 +45,6 @@ SPIKE_ELEMENTS = {
     "go-md2man/go-md2man.bst": "#146",
     "go/go-runtime.bst": "#146",
     "go/go-stack.bst": "#146",
-    "kubestellar-hive/hive-bin.bst": "#144",
-    "kubestellar-hive/kubestellar-hive-stack.bst": "#144",
-    "kubestellar-hive/libwebsockets.bst": "#144",
-    "kubestellar-hive/ttyd.bst": "#144",
     "mariadb/mariadb-runtime.bst": "#146",
     "mariadb/mariadb-stack.bst": "#146",
     "mariadb/mariadb.bst": "#146",
@@ -122,11 +118,10 @@ class ElementReachabilityTests(unittest.TestCase):
         # Publication lanes that are not OCI images and so are absent from
         # targets.json: the nspawn machine-image exception documented in
         # AGENTS.md ("One documented exception — machine images") and
-        # docs/skills/nspawn-machine-image.md, plus the podman VM guest.
-        # A second machine image or VM guest must be added here or every
+        # docs/skills/nspawn-machine-image.md.
+        # A second machine image must be added here or every
         # element under it reads as a false orphan.
         roots.add("oci/brew-nspawn.bst")
-        roots.add("podman-vm/podman-vm-efi.bst")
         # The printing-base-devel CAS bundle (.github/workflows/printing-base.yml,
         # docs/skills/printing-base.md): a build-time artifact lane, not an image.
         roots.add("printing/base.bst")

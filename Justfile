@@ -104,7 +104,7 @@ image-matrix:
     @jq -c '.oci_images' elements/targets.json
 
 # Print the build targets affected by the changes between BASE and HEAD as one
-# JSON object: {"oci_images":[...],"printing":true|false,"vm_guest":true|false}.
+# JSON object: {"oci_images":[...],"printing":true|false,"shared_hit":true|false}.
 # This is the pull-request build gate: a PR builds and verifies only what it
 # can break, instead of nothing at all (the previous behaviour, which let
 # broken elements reach main and only fail post-merge) or all images times two
@@ -138,20 +138,15 @@ changed-targets BASE HEAD="HEAD":
 
     mapfile -t SHARED < <(jq -r '.shared_paths[]' "${MANIFEST}")
     mapfile -t PRINTING_PATHS < <(jq -r '.printing_paths[]' "${MANIFEST}")
-    mapfile -t VM_PATHS < <(jq -r '.vm_guest_paths[]' "${MANIFEST}")
     CANARY="$(jq -r '.canary_image' "${MANIFEST}")"
 
     SELECTED=()
     PRINTING=false
-    VM_GUEST=false
     SHARED_HIT=false
     for file in "${FILES[@]:-}"; do
         [ -n "${file}" ] || continue
         if matches_any "${file}" "${PRINTING_PATHS[@]}"; then
             PRINTING=true
-        fi
-        if matches_any "${file}" "${VM_PATHS[@]}"; then
-            VM_GUEST=true
         fi
         if matches_any "${file}" "${SHARED[@]}"; then
             SHARED_HIT=true
@@ -177,8 +172,8 @@ changed-targets BASE HEAD="HEAD":
             'split("\n") | map(select(length > 0)) | unique as $sel
              | $m[0].oci_images | map(select(. as $i | $sel | index($i)))')"
 
-    jq -cn --argjson oci "${OCI_JSON}" --argjson printing "${PRINTING}" --argjson vm "${VM_GUEST}" \
-        '{oci_images: $oci, printing: $printing, vm_guest: $vm}'
+    jq -cn --argjson oci "${OCI_JSON}" --argjson printing "${PRINTING}" --argjson shared "${SHARED_HIT}" \
+        '{oci_images: $oci, printing: $printing, shared_hit: $shared}'
 
 # ── Validate ──────────────────────────────────────────────────────────
 [group('build')]
@@ -243,7 +238,7 @@ validate:
         ELEMENTS+=("oci/${img}.bst")
     done < <(just image-list)
     for arch in x86_64 aarch64; do
-        just bst -o arch "${arch}" show --deps all "${ELEMENTS[@]}" podman-vm/podman-vm-efi.bst printing/base.bst printing/foomatic-db.bst printing/mutool.bst oci/printing-runtime-layer.bst
+        just bst -o arch "${arch}" show --deps all "${ELEMENTS[@]}" printing/base.bst printing/foomatic-db.bst printing/mutool.bst oci/printing-runtime-layer.bst
     done
 
 # ── Build ─────────────────────────────────────────────────────────────
@@ -329,9 +324,20 @@ tag-push REPO:
             continue
         fi
         {{sudo_cmd}} podman tag "$SRC" "{{REPO}}:$t"
-        {{sudo_cmd}} podman push "{{REPO}}:$t"
+        {{sudo_cmd}} podman push --compression-format zstd --force-compression "{{REPO}}:$t"
         echo "==> pushed {{REPO}}:$t"
     done < <(just tags)
+
+# Push the locally built image to a single staging tag with zstd compression.
+# Usage: BUILD_IMAGE_NAME=base just push-staging ghcr.io/projectbluefin/base staging-x86_64
+[group('build')]
+push-staging REPO TAG:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SRC="{{image_registry}}/{{image_name}}:{{local_tag}}"
+    {{sudo_cmd}} podman tag "$SRC" "{{REPO}}:{{TAG}}"
+    {{sudo_cmd}} podman push --compression-format zstd --force-compression "{{REPO}}:{{TAG}}"
+    echo "==> pushed {{REPO}}:{{TAG}}"
 
 # Push the locally built image to Quay.io with zstd:chunked compression.
 # Usage: just push-quay quay.io/yourusername/base
@@ -574,244 +580,6 @@ verify:
     fi
 
     echo "==> verify passed (${IMG})"
-
-# -- Donate-clanker VM guest disk image --------------------------------------
-# Full-OS, shell-enabled bootable EFI/raw donate-clanker guest (see
-# docs/skills/vm-podman-guest/SKILL.md). NOT an OCI image: never loaded into
-# Podman, only checked out and published as versioned GitHub Release assets.
-
-# Host-side checks for the guest bootstrap contract: no VM, no BuildStream.
-# Unit-covers elements/podman-vm/files/donate-clanker-bootstrap.py and runs the
-# tests/podman-vm-contract.sh pin/shape assertions.
-[group('test')]
-podman-vm-check:
-    python3 -m unittest discover -s tests -p 'test_donate_clanker*.py' -v
-    tests/podman-vm-contract.sh
-
-# Build the podman-vm-efi.bst element (BuildStream build only, no export).
-[group('vm')]
-build-podman-vm:
-    just bst build podman-vm/podman-vm-efi.bst
-
-# Check out ONLY the element's install-root -- the raw disk plus its .sha256
-# manifest -- into dist-vm/. Deliberately does NOT load it into Podman as an
-# OCI image (this is a bootable VM disk, not a container layer).
-[group('vm')]
-export-podman-vm: build-podman-vm
-    #!/usr/bin/env bash
-    set -euo pipefail
-    rm -rf dist-vm
-    just bst artifact checkout podman-vm/podman-vm-efi.bst --directory dist-vm
-    echo "==> wrote:" && ls -lh dist-vm/
-
-# Convert the exported raw disk to QCOW2 alongside it (requires the
-# `qemu-img` binary from the `qemu-utils` package on the runner/host -- this
-# is a lightweight format conversion, not a BuildStream build, so it is a
-# plain Just recipe rather than its own element). Produces
-# donate-clanker-vm-<version>-<arch>.qcow2 plus its own
-# `sha256sum --binary` manifest, matching the raw disk's checksum shape.
-[group('vm')]
-export-podman-vm-qcow2: export-podman-vm
-    #!/usr/bin/env bash
-    set -euo pipefail
-    command -v qemu-img >/dev/null 2>&1 || { echo "FAIL: qemu-img not found -- install the 'qemu-utils' package" >&2; exit 1; }
-    shopt -s nullglob
-    raws=(dist-vm/donate-clanker-vm-*.raw)
-    shopt -u nullglob
-    if [ "${#raws[@]}" -ne 1 ]; then
-        echo "FAIL: expected exactly one raw VM disk in dist-vm/ (run 'just export-podman-vm' first), found ${#raws[@]}" >&2
-        exit 1
-    fi
-    raw="$(basename "${raws[0]}")"
-    qcow2="${raw%.raw}.qcow2"
-    echo "==> converting ${raw} -> ${qcow2}..."
-    qemu-img convert -f raw -O qcow2 "dist-vm/${raw}" "dist-vm/${qcow2}"
-    ( cd dist-vm && sha256sum --binary "${qcow2}" > "${qcow2}.sha256" )
-    echo "==> wrote:" && ls -lh "dist-vm/${qcow2}" "dist-vm/${qcow2}.sha256"
-
-# Compress the exported disk images with zstd for release publication.
-# GitHub Release assets are hard-capped at 2 GiB each and the raw disk is
-# larger than that (an observed aarch64 build produced a 2.3G raw), so the
-# uncompressed disk can never be an asset: an upload attempt is rejected with
-# `HTTP 422 ... size must be less than 2147483648` AFTER the small checksum
-# sidecar in the same `gh release upload` invocation has already landed. Both
-# originals are kept (--keep) so the boot test, checksum verification, and the
-# artifact attestations still operate on the real disks.
-#
-# The published contract per architecture is therefore:
-#   donate-clanker-vm-<version>-<arch>.raw.zst         (the download)
-#   donate-clanker-vm-<version>-<arch>.raw.zst.sha256  (verifies the download)
-#   donate-clanker-vm-<version>-<arch>.raw.sha256      (verifies the disk after
-#                                                       decompression)
-# and the same three names for .qcow2 when a QCOW2 was exported. This is the
-# shape donate-clanker already fetches -- see docs/skills/vm-podman-guest/SKILL.md.
-[group('vm')]
-compress-podman-vm:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    command -v zstd >/dev/null 2>&1 || { echo "FAIL: zstd not found -- install the 'zstd' package" >&2; exit 1; }
-    shopt -s nullglob
-    disks=(dist-vm/donate-clanker-vm-*.raw dist-vm/donate-clanker-vm-*.qcow2)
-    shopt -u nullglob
-    if [ "${#disks[@]}" -eq 0 ]; then
-        echo "FAIL: no VM disk images in dist-vm/ (run 'just export-podman-vm' first)" >&2
-        exit 1
-    fi
-    for disk in "${disks[@]}"; do
-        echo "==> compressing $(basename "$disk") with zstd..."
-        zstd --quiet --force --keep -T0 -12 "$disk" -o "${disk}.zst"
-        ( cd dist-vm && sha256sum --binary "$(basename "${disk}.zst")" > "$(basename "${disk}.zst").sha256" )
-    done
-    echo "==> wrote:" && ls -lh dist-vm/
-
-# Publish this architecture's VM guest assets to the current FSDK
-# point-release tag (vX.Y.Z) as an all-or-nothing transaction.
-#
-# Publication is per architecture by design (see docs/skills/ci-tooling/SKILL.md,
-# "Independent architecture asset publication"), so the unit of atomicity is
-# one architecture's complete asset set: the compressed disks, their download
-# checksums, the decompressed-disk checksums, and the SBOM. The rules:
-#
-#   * Preflight. Every file must exist and be under GitHub's 2 GiB per-asset
-#     limit before anything is uploaded. An oversized asset fails here, loudly,
-#     instead of half-way through the upload loop.
-#   * Rollback. Every asset uploaded by this invocation is recorded; any
-#     failure deletes them again before exiting non-zero, so a run can never
-#     leave a checksum on the release without its disk.
-#   * Repair. A release carrying only PART of this architecture's set is the
-#     debris of an earlier failed publish, not a published artifact: the
-#     orphans are deleted and the full set re-uploaded. A COMPLETE set is
-#     immutable and is never overwritten.
-#   * Post-verify. After uploading, the release is re-read and every expected
-#     name must be present with the expected byte size, or the run rolls back
-#     and fails.
-#
-# Operates on whatever is already in dist-vm/ (from `just export-podman-vm`,
-# `just export-podman-vm-qcow2`, and `just compress-podman-vm`) rather than
-# forcing a rebuild. Never publishes a mutable "latest" URL for launcher
-# consumption -- see docs/skills/vm-podman-guest/SKILL.md. Requires `gh`
-# authenticated with `contents: write` on THIS repo (the workflow's default
-# GITHUB_TOKEN is sufficient -- this is a same-repo release upload, not a
-# cross-repo write, so the org's PAT ban / Mergeraptor requirement does not
-# apply; see docs/skills/ci-tooling/SKILL.md).
-[group('vm')]
-publish-podman-vm:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    TAG="v{{fsdk_version}}"
-    # GitHub rejects any release asset of 2 GiB or more (HTTP 422).
-    LIMIT=2147483648
-    shopt -s nullglob
-    raws=(dist-vm/donate-clanker-vm-*.raw)
-    qcow2s=(dist-vm/donate-clanker-vm-*.qcow2)
-    shopt -u nullglob
-    if [ "${#raws[@]}" -ne 1 ]; then
-        echo "FAIL: expected exactly one raw VM disk in dist-vm/ (run 'just export-podman-vm' first), found ${#raws[@]}" >&2
-        exit 1
-    fi
-    if [ "${#qcow2s[@]}" -gt 1 ]; then
-        echo "FAIL: expected at most one QCOW2 VM disk in dist-vm/, found ${#qcow2s[@]}" >&2
-        exit 1
-    fi
-
-    # The architecture this leg publishes, derived from the disk name
-    # (donate-clanker-vm-<version>-<arch>.raw) so the SBOM asset and the
-    # rollback set can never straddle two architectures.
-    raw_base="$(basename "${raws[0]}")"
-    arch="${raw_base%.raw}"; arch="${arch##*-}"
-    if [ -z "$arch" ]; then
-        echo "FAIL: could not derive architecture from ${raw_base}" >&2
-        exit 1
-    fi
-
-    # This architecture's complete asset set. The uncompressed disks are NOT
-    # assets: they exceed GitHub's per-asset limit (see compress-podman-vm).
-    assets=("${raws[0]}.zst" "${raws[0]}.zst.sha256" "${raws[0]}.sha256")
-    if [ "${#qcow2s[@]}" -eq 1 ]; then
-        assets+=("${qcow2s[0]}.zst" "${qcow2s[0]}.zst.sha256" "${qcow2s[0]}.sha256")
-    fi
-    assets+=("dist-vm/podman-vm-${arch}.spdx.json")
-
-    for f in "${assets[@]}"; do
-        if [ ! -f "$f" ]; then
-            echo "FAIL: $f not found -- run 'just export-podman-vm-qcow2', 'just sbom podman-vm' and 'just compress-podman-vm' first" >&2
-            exit 1
-        fi
-        size="$(stat -c %s "$f")"
-        if [ "$size" -ge "$LIMIT" ]; then
-            echo "FAIL: $f is ${size} bytes; GitHub rejects release assets of ${LIMIT} bytes or more. Increase compression in 'just compress-podman-vm' or shrink the disk." >&2
-            exit 1
-        fi
-    done
-
-    if ! gh release view "$TAG" >/dev/null 2>&1; then
-        echo "==> creating release $TAG (none exists yet)"
-        gh release create "$TAG" --title "Release ${TAG}" \
-            --notes "Freedesktop-SDK {{fsdk_version}} container image release."
-    fi
-
-    EXISTING="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
-    present=()
-    missing=()
-    for f in "${assets[@]}"; do
-        name="$(basename "$f")"
-        if printf '%s\n' "$EXISTING" | grep -qxF "$name"; then
-            present+=("$name")
-        else
-            missing+=("$name")
-        fi
-    done
-
-    if [ "${#missing[@]}" -eq 0 ]; then
-        echo "==> skipping ${arch} (complete point-release asset set already published, immutable)"
-        exit 0
-    fi
-
-    if [ "${#present[@]}" -gt 0 ]; then
-        echo "==> WARNING: release ${TAG} carries a PARTIAL ${arch} asset set from a failed publish:" >&2
-        printf '    %s\n' "${present[@]}" >&2
-        echo "==> deleting the orphans and republishing the complete ${arch} set" >&2
-        for name in "${present[@]}"; do
-            gh release delete-asset "$TAG" "$name" --yes
-        done
-    fi
-
-    # Rollback: anything this invocation uploaded is removed again if any later
-    # step fails, so a partial ${arch} set can never survive a failed run.
-    uploaded=()
-    rollback() {
-        status=$?
-        if [ "${#uploaded[@]}" -gt 0 ]; then
-            echo "==> FAIL: publication of the ${arch} asset set failed; rolling back ${#uploaded[@]} uploaded asset(s)" >&2
-            for name in "${uploaded[@]}"; do
-                gh release delete-asset "$TAG" "$name" --yes || \
-                    echo "==> WARNING: could not delete ${name}; release ${TAG} may need manual cleanup" >&2
-            done
-        fi
-        exit "$status"
-    }
-    trap rollback ERR
-
-    for f in "${assets[@]}"; do
-        name="$(basename "$f")"
-        gh release upload "$TAG" "$f"
-        uploaded+=("$name")
-        echo "==> uploaded ${name} to release ${TAG}"
-    done
-
-    # Post-verify: every asset must be on the release at its full size.
-    PUBLISHED="$(gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"')"
-    for f in "${assets[@]}"; do
-        name="$(basename "$f")"
-        want="$(stat -c %s "$f")"
-        got="$(printf '%s\n' "$PUBLISHED" | awk -v n="$name" '$1 == n { print $2 }')"
-        if [ "$got" != "$want" ]; then
-            echo "FAIL: ${name} is ${got:-absent} on release ${TAG}, expected ${want} bytes" >&2
-            false
-        fi
-    done
-    trap - ERR
-    echo "==> published the complete ${arch} asset set to release ${TAG}"
 
 # -- Printing base CAS bundle ------------------------------------------------
 # The printing/base.bst artifacts no configured remote serves, published as
@@ -1064,18 +832,15 @@ uninstall-brew:
     echo "==> Done. Note: /home/linuxbrew is left intact. Remove it manually if desired."
 
 # Generate a BST-native SBOM (SPDX 2.3) using buildstream-sbom. `variant` is
-# any name from the elements/targets.json manifest, or the special value
-# "podman-vm" for the VM guest disk (not part of the OCI manifest).
+# any name from the elements/targets.json manifest.
 [group('test')]
 sbom variant="base":
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ "{{variant}}" = "podman-vm" ]; then
-        just _sbom-run "podman-vm/podman-vm-efi.bst=podman-vm"
-    elif jq -e --arg v "{{variant}}" '.oci_images | index($v) != null' elements/targets.json >/dev/null; then
+    if jq -e --arg v "{{variant}}" '.oci_images | index($v) != null' elements/targets.json >/dev/null; then
         just _sbom-run "oci/{{variant}}.bst={{variant}}"
     else
-        echo "ERROR: unknown variant '{{variant}}' (not in elements/targets.json, not 'podman-vm')" >&2
+        echo "ERROR: unknown variant '{{variant}}' (not in elements/targets.json)" >&2
         exit 1
     fi
 

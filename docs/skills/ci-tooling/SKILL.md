@@ -287,11 +287,11 @@ the matrix limit is the documented number everyone quotes.
 repository in the org — not 60 per repo, and not 60 per workflow.
 
 **Each OCI image costs 5 jobs**: `build` x2 arch, `manifest` x1, `publish-smoke` x2 arch. With
-~5 jobs of non-OCI overhead per run (`matrix`, `summary`, `vm-guest`), a full catalog run
+~2 jobs of non-OCI overhead per run (`matrix`, `summary`), a full catalog run
 saturates the org at roughly **11 images**:
 
 ```
-(60 - 5 overhead) / 5 jobs per image = 11 images
+(60 - 2 overhead) / 5 jobs per image ≈ 11 images
 ```
 
 Failure here does not look like a failure. Jobs **queue** rather than error, so the symptom is
@@ -320,7 +320,6 @@ compiled from scratch in every run. Measured (runs 37962030576, 37401968758, 372
 | Element | Job | x86_64 | aarch64 |
 |---|---|---|---|
 | `node/node.bst` | `review-runtime` | 97-127 min | 86 min |
-| `freedesktop-sdk.bst:components/linux.bst` | `vm-guest` | pulled (job 4 min) | ~59 min |
 
 **Main runs are never cancelled.** `build.yml`, `oci-images.yml` and
 `printing-base.yml` set `cancel-in-progress` only for pull requests / non-main
@@ -332,7 +331,7 @@ caller's event, so `oci-images.yml` uses the same expression.
 
 **Opt-in artifact push.** `.github/actions/bst-cache-config` (a port of
 projectbluefin/dakota's `generate-bst-ci-config`) runs before non-PR BuildStream
-jobs (`oci-images.yml`, `vm-guest.yml`, and `brew-nspawn.yml`). Pull-request jobs do not invoke it;
+jobs (`oci-images.yml` and `brew-nspawn.yml`). Pull-request jobs do not invoke it;
 they pull anonymously via `project.conf` over port 11001 so the mTLS private
 key is never materialised on PR branches. `printing-base.yml` is also excluded
 (it builds a clean-cache bundle). When the repository variable `CASD_CLIENT_CERT`

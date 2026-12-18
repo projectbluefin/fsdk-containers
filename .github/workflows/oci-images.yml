@@ -3,9 +3,8 @@ name: Build OCI images
 # Reusable workflow for one OCI distroless image target (elements/oci/*,
 # published under `oci_images` in elements/targets.json). build.yml calls this
 # once per target so a slow or failed image never delays another image's
-# manifest, signing, or attestation. Deliberately excludes the podman-vm guest
-# disk (see vm-guest.yml) and the brew-nspawn machine image lane. See
-# docs/skills/ci-tooling/SKILL.md.
+# manifest, signing, or attestation. Deliberately excludes the brew-nspawn
+# machine image lane. See docs/skills/ci-tooling/SKILL.md.
 
 on:
   workflow_call:
@@ -93,7 +92,7 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
           ARCH: ${{ matrix.arch }}
-        run: BUILD_IMAGE_NAME="${IMAGE}" scripts/retry-backoff.sh just tag-push "${BUILD_IMAGE_REGISTRY}/${IMAGE}-${ARCH}"
+        run: BUILD_IMAGE_NAME="${IMAGE}" scripts/retry-backoff.sh just push-staging "${BUILD_IMAGE_REGISTRY}/${IMAGE}" "staging-${ARCH}"
 
   manifest:
     outputs:
@@ -167,23 +166,32 @@ jobs:
             echo "ERROR: Expected one or two tags, got ${#TAGS[@]}" >&2
             exit 1
           fi
-          STAGING_TAG="${TAGS[0]}"
           POINT_TAG="${TAGS[${#TAGS[@]}-1]}"
 
-          # Check which per-architecture images were successfully built and published
+          # Check which per-architecture staging images were published into
+          # the same repository (avoids creating separate -x86_64/-aarch64
+          # GHCR packages).
+          SOURCES=()
+          X86_DIGEST=""
           AVAIL_ARCHS=()
           for arch in x86_64 aarch64; do
-            if RETRY_DELAYS="10 20 40" scripts/retry-backoff.sh skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${STAGING_TAG}" >/dev/null 2>&1; then
-              AVAIL_ARCHS+=("${arch}")
+            if arch_digest="$(RETRY_DELAYS="10 20 40" scripts/retry-backoff.sh skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}:staging-${arch}" | jq -r '.Digest // empty')"; then
+              if [[ -n "${arch_digest}" ]]; then
+                AVAIL_ARCHS+=("${arch}")
+                SOURCES+=("${REPO}@${arch_digest}")
+                if [[ "${arch}" == "x86_64" ]]; then
+                  X86_DIGEST="${arch_digest}"
+                fi
+              fi
             fi
           done
 
-          if [ ${#AVAIL_ARCHS[@]} -ne 2 ]; then
-            echo "ERROR: Expected x86_64 and aarch64 staging images for ${REPO}:${STAGING_TAG}; found: ${AVAIL_ARCHS[*]:-none}" >&2
+          if [ ${#AVAIL_ARCHS[@]} -ne 2 ] || [ -z "${X86_DIGEST}" ]; then
+            echo "ERROR: Expected x86_64 and aarch64 staging images for ${REPO}:staging-<arch>; found: ${AVAIL_ARCHS[*]:-none}" >&2
             exit 1
           fi
 
-          echo "==> Found per-architecture images for ${IMAGE} at ${STAGING_TAG}: ${AVAIL_ARCHS[*]}"
+          echo "==> Found per-architecture images for ${IMAGE} at staging-${AVAIL_ARCHS[*]} (${#SOURCES[@]} digests)"
 
           # Harvest the OCI + ArtifactHub labels baked into the per-arch image
           # config (elements/oci/*.bst + `just export`). GHCR renders the
@@ -195,12 +203,12 @@ jobs:
           # assembled with `docker buildx imagetools create --annotation
           # index:...` instead (docker CLI reuses the GHCR credentials the
           # login step wrote to ~/.docker/config.json).
-          INDEX_LABELS="$(skopeo inspect --no-tags --config --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-x86_64:${STAGING_TAG}" \
+          INDEX_LABELS="$(skopeo inspect --no-tags --config --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}@${X86_DIGEST}" \
             | jq -r '.config.Labels // {} | to_entries[]
                      | select(.key | startswith("org.opencontainers.image.") or startswith("io.artifacthub.package."))
                      | "\(.key)=\(.value)"')"
           if ! grep -q '^org\.opencontainers\.image\.description=.' <<< "${INDEX_LABELS}"; then
-            echo "ERROR: ${REPO}-x86_64:${STAGING_TAG} has no org.opencontainers.image.description label to promote to the index" >&2
+            echo "ERROR: ${REPO}@${X86_DIGEST} has no org.opencontainers.image.description label to promote to the index" >&2
             exit 1
           fi
 
@@ -213,13 +221,6 @@ jobs:
               echo "==> skipping ${REPO}:${t} (point-release tag already published, immutable)"
               continue
             fi
-            SOURCES=()
-            for arch in "${AVAIL_ARCHS[@]}"; do
-              CHILD="sha256:$(skopeo inspect --raw --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}-${arch}:${STAGING_TAG}" | sha256sum | cut -d' ' -f1)"
-              skopeo copy --preserve-digests --src-creds "${ACTOR}:${GH_TOKEN}" --dest-creds "${ACTOR}:${GH_TOKEN}" \
-                "docker://${REPO}-${arch}@${CHILD}" "docker://${REPO}@${CHILD}"
-              SOURCES+=("${REPO}@${CHILD}")
-            done
 
             # Promote every harvested label to an index annotation, plus
             # ref.name pointing at this exact tag (never :latest; the tag set
@@ -327,10 +328,12 @@ jobs:
           OCI_URL="oci://${REPO}"
           API="https://artifacthub.io/api/v1"
           AUTH=(-H "X-API-KEY-ID: ${ARTIFACT_HUB_KEY_ID}" -H "X-API-KEY-SECRET: ${ARTIFACT_HUB_KEY_SECRET}")
+          MINOR_TAG="$(just tags | head -1)"
           REGISTRATION_PAYLOAD="$(jq -cn \
             --arg name "${IMAGE}" \
             --arg display_name "Project Bluefin ${IMAGE} container image" \
             --arg url "${OCI_URL}" \
+            --arg minor_tag "${MINOR_TAG}" \
             '{
               kind: 12,
               name: $name,
@@ -339,7 +342,7 @@ jobs:
               data: {
                 tags: [
                   {
-                    name: "latest",
+                    name: $minor_tag,
                     mutable: true
                   }
                 ]
@@ -456,8 +459,9 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
-          arch_digest="$(skopeo inspect --creds "${ACTOR}:${GH_TOKEN}" \
-            "docker://${REPO}-${TAG_ARCH}:${TAG}" | jq -r '.Digest')"
+          arch_digest="$(skopeo inspect --raw --creds "${ACTOR}:${GH_TOKEN}" \
+            "docker://${REPO}@${MANIFEST_DIGEST}" \
+            | jq -r --arg arch "${PLATFORM_ARCH}" '.manifests[] | select(.platform.architecture == $arch) | .digest' | head -n1)"
           test "${arch_digest}" != "" && test "${arch_digest}" != "null"
           podman pull --platform "linux/${PLATFORM_ARCH}" "${REPO}@${arch_digest}"
           actual_arch="$(podman image inspect --format '{{.Architecture}}' "${REPO}@${arch_digest}")"
@@ -497,7 +501,7 @@ jobs:
         run: |
           set -euo pipefail
           cosign verify \
-            --certificate-identity-regexp="https://github.com/projectbluefin/fsdk-containers/.github/workflows/" \
+            --certificate-identity-regexp='^https://github\.com/projectbluefin/fsdk-containers/\.github/workflows/oci-images\.yml@' \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
             "${REPO}@${MANIFEST_DIGEST}"
 

@@ -1,8 +1,8 @@
 """Executable coverage for the `changed-targets` recipe in the Justfile.
 
-`just changed-targets BASE HEAD` is the pull-request build gate: `build.yml`
-feeds its JSON straight into the `oci_images` matrix and the `vm_guest`
-condition. Until now nothing executed it. `tests/test_catalog_conformance.py`
+`just changed-targets BASE HEAD` is the pull-request and main-push build gate:
+`build.yml` feeds its JSON straight into the `oci_images` matrix, the `printing`
+condition, and the `shared_hit` full-rebuild switch. Until now nothing executed it. `tests/test_catalog_conformance.py`
 asserts things *about* `elements/targets.json` and re-implements the recipe's
 prefix/exact matching in Python (`PathOwnershipTests._owns`) — a mirror, which
 by construction cannot catch the recipe diverging from it. A gate that selects
@@ -41,7 +41,6 @@ MANIFEST = {
     "canary_image": "alpha",
     "shared_paths": ["project.conf", "include/"],
     "printing_paths": ["elements/printing/", "elements/oci/printing-runtime-layer.bst"],
-    "vm_guest_paths": ["elements/podman-vm/", "tests/vm-boot.sh"],
     "image_paths": {
         "alpha": ["elements/oci/alpha.bst", "catalog/alpha.yaml"],
         "bravo": ["elements/oci/bravo.bst", "elements/bravo/"],
@@ -242,15 +241,15 @@ class ChangedTargetsTests(unittest.TestCase):
     # -- shape -------------------------------------------------------------
 
     def test_output_is_exactly_the_three_keys_build_yml_reads(self):
-        """build.yml reads .oci_images, .printing and .vm_guest; nothing else is a
+        """build.yml reads .oci_images, .printing and .shared_hit; nothing else is a
         contract, and a missing key makes fromJson() fail mid-workflow."""
         self.write("docs/notes.md")
         self.commit("docs")
         result = self.run_gate()
-        self.assertEqual(sorted(result), ["oci_images", "printing", "vm_guest"])
+        self.assertEqual(sorted(result), ["oci_images", "printing", "shared_hit"])
         self.assertIsInstance(result["oci_images"], list)
         self.assertIsInstance(result["printing"], bool)
-        self.assertIsInstance(result["vm_guest"], bool)
+        self.assertIsInstance(result["shared_hit"], bool)
 
     def test_output_is_a_single_line_of_json(self):
         """The workflow captures it in a shell variable and echoes it into
@@ -269,14 +268,14 @@ class ChangedTargetsTests(unittest.TestCase):
 
     def test_no_changes_selects_nothing(self):
         result = self.run_gate()
-        self.assertEqual(result, {"oci_images": [], "printing": False, "vm_guest": False})
+        self.assertEqual(result, {"oci_images": [], "printing": False, "shared_hit": False})
 
     def test_unowned_file_selects_nothing(self):
         """A file no image claims must not build anything — but it also must
         not error out under `set -euo pipefail` on the empty array."""
         self.write("README.md", "changed\n")
         self.commit("readme")
-        self.assertEqual(self.run_gate(), {"oci_images": [], "printing": False, "vm_guest": False})
+        self.assertEqual(self.run_gate(), {"oci_images": [], "printing": False, "shared_hit": False})
 
     def test_owned_file_selects_only_its_image(self):
         self.write("elements/oci/bravo.bst")
@@ -284,7 +283,7 @@ class ChangedTargetsTests(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result["oci_images"], ["bravo"])
         self.assertFalse(result["printing"])
-        self.assertFalse(result["vm_guest"])
+        self.assertFalse(result["shared_hit"])
 
     def test_trailing_slash_prefix_matches_nested_paths(self):
         self.write("elements/bravo/files/deep/thing.conf")
@@ -385,7 +384,7 @@ class ChangedTargetsTests(unittest.TestCase):
         result = self.run_gate()
         self.assertTrue(result["printing"])
         self.assertEqual(result["oci_images"], [])
-        self.assertFalse(result["vm_guest"])
+        self.assertFalse(result["shared_hit"])
 
     def test_printing_exact_path_sets_the_flag(self):
         self.write("elements/oci/printing-runtime-layer.bst")
@@ -405,38 +404,19 @@ class ChangedTargetsTests(unittest.TestCase):
         self.assertEqual(result["oci_images"], ["bravo"])
         self.assertTrue(result["printing"])
 
-    # -- vm_guest ----------------------------------------------------------
+    # -- shared_hit --------------------------------------------------------
 
-    def test_vm_guest_path_sets_the_flag(self):
-        self.write("elements/podman-vm/podman-vm.bst")
-        self.commit("vm element")
+    def test_shared_file_sets_shared_hit(self):
+        self.write("project.conf", "changed\n")
+        self.commit("shared")
         result = self.run_gate()
-        self.assertTrue(result["vm_guest"])
+        self.assertTrue(result["shared_hit"])
+        self.assertEqual(result["oci_images"], [MANIFEST["canary_image"]])
 
-    def test_vm_guest_exact_path_sets_the_flag(self):
-        self.write("tests/vm-boot.sh")
-        self.commit("vm boot script")
-        self.assertTrue(self.run_gate()["vm_guest"])
-
-    def test_vm_guest_path_alone_selects_no_oci_image(self):
-        """The guest lane is a separate, expensive job: touching it must not
-        drag seven OCI builds along with it."""
-        self.write("elements/podman-vm/podman-vm.bst")
-        self.commit("vm only")
-        self.assertEqual(self.run_gate()["oci_images"], [])
-
-    def test_vm_guest_is_false_for_an_unrelated_change(self):
+    def test_shared_hit_is_false_for_an_unrelated_change(self):
         self.write("elements/oci/bravo.bst")
         self.commit("bravo")
-        self.assertFalse(self.run_gate()["vm_guest"])
-
-    def test_vm_guest_and_oci_can_both_be_selected(self):
-        self.write("elements/podman-vm/podman-vm.bst")
-        self.write("elements/oci/bravo.bst")
-        self.commit("both lanes")
-        result = self.run_gate()
-        self.assertEqual(result["oci_images"], ["bravo"])
-        self.assertTrue(result["vm_guest"])
+        self.assertFalse(self.run_gate()["shared_hit"])
 
     # -- merge-base semantics ---------------------------------------------
 
@@ -486,13 +466,13 @@ class RecipeIsStillTheOneCiRunsTests(unittest.TestCase):
         )
 
     def test_the_extracted_body_is_the_gate_and_not_a_fragment(self):
-        for needle in ("MERGE_BASE", "matches_any", "canary_image", "printing", "vm_guest"):
+        for needle in ("MERGE_BASE", "matches_any", "canary_image", "printing", "shared_hit"):
             self.assertIn(needle, RECIPE_BODY, f"extracted body lost {needle}")
 
     def test_the_real_manifest_has_the_keys_the_recipe_reads(self):
         real = json.loads((ROOT / "elements" / "targets.json").read_text())
         for key in ("oci_images", "canary_image", "shared_paths",
-                    "printing_paths", "vm_guest_paths", "image_paths"):
+                    "printing_paths", "image_paths"):
             self.assertIn(key, real, f"elements/targets.json lost {key}")
         self.assertIn(
             real["canary_image"],

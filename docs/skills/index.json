@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11",
+  "generated_at": "2026-12-18",
   "schema_version": "1.0",
   "skills": [
     {
@@ -414,24 +414,6 @@
       "version": "1.2",
       "last_updated": "2026-10-09",
       "doc_type": "procedure"
-    },
-    {
-      "id": "vm-podman-guest",
-      "name": "vm-podman-guest",
-      "one_line_purpose": "Build, boot-test and publish the podman VM guest image.",
-      "entry_point": "docs/skills/vm-podman-guest/SKILL.md",
-      "category": "test-authoring",
-      "status": "active",
-      "tags": [
-        "vm",
-        "testing",
-        "podman",
-        "qemu"
-      ],
-      "description": "Build the lean donate-clanker raw VM disk from FSDK.",
-      "version": "1.1",
-      "last_updated": "2026-09-18",
-      "doc_type": "runbook"
     }
   ]
 }

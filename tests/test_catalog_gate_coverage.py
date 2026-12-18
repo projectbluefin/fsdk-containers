@@ -265,42 +265,6 @@ class GateCoverageTests(unittest.TestCase):
             f"a workflow, or deleted): {stale}. Remove them from the set.",
         )
 
-    def test_vm_guest_paths_select_every_module_its_job_runs(self):
-        """The only conditional path into the Python suite must self-select.
-
-        CI reaches `just podman-vm-check`'s modules solely through `build.yml`'s
-        `pr-guest-contract`, gated on `changed-targets.outputs.vm_guest`, which
-        is computed by matching changed files against `vm_guest_paths`. Unless a
-        module that recipe runs is itself in that set, a pull request editing
-        only the module skips the job and the module gates nothing — a hole
-        `_ci_patterns()` cannot see, because it lives in a job condition rather
-        than in a discovery step.
-        """
-        recipes = _just_recipes(JUSTFILE.read_text())
-        patterns = _discovery_patterns(_recipe_text(["podman-vm-check"], recipes))
-        self.assertTrue(
-            patterns,
-            "`podman-vm-check` no longer runs any `unittest discover` step; if "
-            "that is deliberate, this test and its `vm_guest_paths` entries go "
-            "with it",
-        )
-
-        prefixes = json.loads(TARGETS.read_text())["vm_guest_paths"]
-        unselected = [
-            name
-            for name in _test_modules()
-            if any(fnmatch.fnmatch(name, pat) for pat in sorted(patterns))
-            and not _selected_by(f"tests/{name}", prefixes)
-        ]
-        self.assertEqual(
-            unselected,
-            [],
-            "modules run only by `pr-guest-contract` but absent from "
-            f"`vm_guest_paths` in elements/targets.json: {unselected}. A pull "
-            "request editing one of them leaves `vm_guest` false, so the job "
-            "that runs it is skipped. Add their paths to `vm_guest_paths`.",
-        )
-
     def test_removed_renovate_guard_has_not_returned_unreachable(self):
         """Regression pin for the file that motivated this gate.
 
@@ -404,17 +368,6 @@ class JustResolutionTests(unittest.TestCase):
             "  run: python3 -m unittest discover -s tests -p 'test_real*.py'\n"
         )
         self.assertEqual(_discovery_patterns(text), {"test_real*.py"})
-
-    def test_repository_ci_patterns_include_a_just_only_invocation(self):
-        """The live tree proves the indirection is exercised, not hypothetical.
-
-        `build.yml`'s `pr-guest-contract` runs `just podman-vm-check`, and no
-        workflow spells that discovery pattern itself, so reading only literal
-        invocations reported it as an uncovered hole. The assertion is
-        reachability, not the absence of a literal step: issue #226
-        recommendation 1 is to add one, and landing it must not turn this red.
-        """
-        self.assertIn("test_donate_clanker*.py", _ci_patterns())
 
 
 if __name__ == "__main__":

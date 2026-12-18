@@ -1,7 +1,7 @@
 name: GHCR cleanup
 
-# This repo publishes 9 manifest packages plus 18 per-architecture staging
-# packages (base-x86_64, base-aarch64, ...), and every FSDK point release adds
+# Each OCI image publishes to a single GHCR package (multi-arch index plus
+# same-repo per-arch `staging-<arch>` tags), and every FSDK point release adds
 # another layer set to each. The org-wide cleanup in projectbluefin/actions
 # covers the bluefin, dakota and common families only, so nothing here was
 # ever pruned.
@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          LIST="$(jq -r '[.oci_images[] | ., "\(.)-x86_64", "\(.)-aarch64"] + ["printing-base-devel", "printing-runtime-layer"] | join(",")' elements/targets.json)"
+          LIST="$(jq -r '.oci_images + ["printing-base-devel", "printing-runtime-layer"] | join(",")' elements/targets.json)"
           echo "==> candidate packages: ${LIST}"
 
           # Probe the token's package-list permission ONCE, before the

@@ -21,10 +21,6 @@
     "elements/go-md2man/go-md2man.bst",
     "elements/go/go-runtime.bst",
     "elements/go/go-stack.bst",
-    "elements/kubestellar-hive/hive-bin.bst",
-    "elements/kubestellar-hive/kubestellar-hive-stack.bst",
-    "elements/kubestellar-hive/libwebsockets.bst",
-    "elements/kubestellar-hive/ttyd.bst",
     "elements/mariadb/mariadb-runtime.bst",
     "elements/mariadb/mariadb-stack.bst",
     "elements/mariadb/mariadb.bst",
@@ -149,7 +145,6 @@
       "matchFileNames": [
         ".github/workflows/build.yml",
         ".github/workflows/oci-images.yml",
-        ".github/workflows/vm-guest.yml",
         ".github/workflows/printing-base.yml",
         ".github/workflows/printing-runtime-layer.yml"
       ],

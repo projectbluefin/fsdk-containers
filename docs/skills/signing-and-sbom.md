@@ -94,24 +94,6 @@ gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
   --signer-repo projectbluefin/fsdk-containers
 ```
 
-To verify published VM guest release artifacts (`podman-vm`):
-
-```bash
-# 1. Verify download integrity via SHA256 checksum sidecar
-sha256sum -c donate-clanker-vm-26.08-x86_64.raw.zst.sha256
-
-# 2. Decompress and verify uncompressed disk integrity
-zstd -d --keep donate-clanker-vm-26.08-x86_64.raw.zst
-sha256sum -c donate-clanker-vm-26.08-x86_64.raw.sha256
-
-# 3. Verify cryptographic authenticity and build provenance (via GitHub Attestations)
-# Note: Checksum sidecars verify download integrity but zero authenticity.
-# Authenticity must be verified using GitHub Artifact Attestations:
-gh attestation verify donate-clanker-vm-26.08-x86_64.raw.zst \
-  -R projectbluefin/fsdk-containers \
-  --signer-repo projectbluefin/fsdk-containers
-```
-
 ---
 
 ## CI / CD Pipeline Requirements

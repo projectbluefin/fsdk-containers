@@ -1,11 +1,10 @@
 name: Build images
 
 # Orchestrator: resolves the canonical OCI image manifest once (see
-# elements/targets.json / just image-matrix), then fans out to the two
-# independent, reusable per-artifact-class workflows -- OCI distroless
-# images (oci-images.yml) and the podman-vm guest disk (vm-guest.yml) -- so
-# a failure in one unrelated image never blocks or obscures the other's
-# status in the Actions UI. See docs/skills/ci-tooling/SKILL.md.
+# elements/targets.json / just image-matrix), then fans out to the reusable
+# OCI distroless image workflow (oci-images.yml) so a failure in one
+# unrelated image never blocks or obscures another's status in the Actions UI.
+# See docs/skills/ci-tooling/SKILL.md.
 
 on:
   pull_request:
@@ -32,7 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # No workflow-wide token permissions: every job grants its own below. A job
-# that calls a reusable workflow (oci-images, vm-guest) grants what that
+# that calls a reusable workflow (oci-images) grants what that
 # workflow's jobs use; the called workflow can only narrow it further.
 permissions: {}
 
@@ -80,7 +79,6 @@ jobs:
     outputs:
       oci_images: ${{ steps.resolve.outputs.oci_images }}
       printing: ${{ steps.resolve.outputs.printing }}
-      vm_guest: ${{ steps.resolve.outputs.vm_guest }}
       any_oci: ${{ steps.resolve.outputs.any_oci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,7 +101,6 @@ jobs:
           {
             echo "oci_images=${OCI}"
             echo "printing=$(jq -r '.printing' <<<"${TARGETS}")"
-            echo "vm_guest=$(jq -r '.vm_guest' <<<"${TARGETS}")"
             echo "any_oci=$(jq -r '.oci_images | length > 0' <<<"${TARGETS}")"
           } >> "$GITHUB_OUTPUT"
           {
@@ -111,7 +108,6 @@ jobs:
             echo
             echo "- Selected OCI images: \`$(jq -r '.oci_images | if length == 0 then "none" else join(", ") end' <<<"${TARGETS}")\`"
             echo "- Selected printing targets: \`$(jq -r '.printing' <<<"${TARGETS}")\`"
-            echo "- Selected podman-vm guest: \`$(jq -r '.vm_guest' <<<"${TARGETS}")\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify multi-arch ref parity
@@ -207,79 +203,10 @@ jobs:
           podman run --rm --network none "${IMAGE_ID}" /usr/bin/bash -ec \
             'test -x /usr/bin/catatonit; test -x /usr/bin/dbus-daemon'
 
-  # Cheap host-side gate for the guest bootstrap contract: no VM, no
-  # BuildStream. Unit-covers elements/podman-vm/files/donate-clanker-bootstrap.py
-  # and runs tests/podman-vm-contract.sh's pin/shape assertions, so a typo in
-  # worker_environment() (or a stale pin) fails on ubuntu-24.04 in seconds,
-  # before pr-build-vm-guest's matrix legs spend 180 minutes each building and
-  # boot-testing the disk under QEMU.
-  pr-guest-contract:
-    needs: changed-targets
-    if: github.event_name == 'pull_request' && needs.changed-targets.outputs.vm_guest == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: just
-      - name: Guest bootstrap contract (no VM, no BuildStream)
-        run: just podman-vm-check
-
-  # Same shape for the VM guest: build, checksum, and boot-test only. The
-  # release upload, SBOM attestation, and release verification live in
-  # vm-guest.yml and are unreachable from a pull request.
-  pr-build-vm-guest:
-    needs: [changed-targets, pr-guest-contract]
-    if: github.event_name == 'pull_request' && needs.changed-targets.outputs.vm_guest == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64]
-        include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: just
-      - uses: ./.github/actions/apt-update
-      - name: Install qemu-img (raw -> QCOW2 conversion)
-        run: sudo apt-get install -y --no-install-recommends qemu-utils
-      - name: Build and export the ${{ matrix.arch }} podman-vm guest disk
-        run: just export-podman-vm-qcow2
-      - name: Verify checksums
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          disks=(dist-vm/donate-clanker-vm-*.raw dist-vm/donate-clanker-vm-*.qcow2)
-          shopt -u nullglob
-          test "${#disks[@]}" -eq 2
-          for d in "${disks[@]}"; do
-            ( cd dist-vm && sha256sum -c "$(basename "$d").sha256" )
-          done
-      - name: Boot-test the ${{ matrix.arch }} disk under QEMU
-        uses: ./.github/actions/vm-boot-test
-        with:
-          arch: ${{ matrix.arch }}
-
   # One stable check for branch protection, including intentionally skipped builds.
   pr-builds:
     name: PR builds
-    needs: [changed-targets, pr-build-oci, pr-build-printing, pr-guest-contract, pr-build-vm-guest]
+    needs: [changed-targets, pr-build-oci, pr-build-printing]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -290,10 +217,8 @@ jobs:
           CHANGED_TARGETS: ${{ needs.changed-targets.result }}
           OCI_BUILD: ${{ needs.pr-build-oci.result }}
           PRINTING_BUILD: ${{ needs.pr-build-printing.result }}
-          GUEST_CONTRACT: ${{ needs.pr-guest-contract.result }}
-          VM_BUILD: ${{ needs.pr-build-vm-guest.result }}
         run: |
-          for result in "$CHANGED_TARGETS" "$OCI_BUILD" "$PRINTING_BUILD" "$GUEST_CONTRACT" "$VM_BUILD"; do
+          for result in "$CHANGED_TARGETS" "$OCI_BUILD" "$PRINTING_BUILD"; do
             if [[ "$result" == failure || "$result" == cancelled ]]; then
               echo "A required PR build dependency ended with $result" >&2
               exit 1
@@ -302,8 +227,10 @@ jobs:
 
   # Resolve the OCI image matrix from the single canonical manifest
   # (elements/targets.json) once, so oci-images.yml never hand-maintains its
-  # own copy of the image list. Adding a package requires one entry in that
-  # manifest, not an edit to any workflow.
+  # own copy of the image list. On pushes to main, scope the matrix with
+  # `just changed-targets` (rebuilding the full fleet when shared_paths hit,
+  # or on repository_dispatch / untargeted workflow_dispatch) so single-image
+  # merges do not rebuild unrelated targets.
   matrix:
     if: github.event_name == 'push' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
@@ -312,13 +239,20 @@ jobs:
       contents: read
     outputs:
       oci_images: ${{ steps.set.outputs.oci_images }}
+      any_oci: ${{ steps.set.outputs.any_oci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.client_payload.ref || github.ref }}
+          fetch-depth: 0
           persist-credentials: false
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just
       - id: set
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before || '' }}
           SELECTED_IMAGE: ${{ github.event.inputs.image || '' }}
         run: |
           set -euo pipefail
@@ -329,14 +263,26 @@ jobs:
               exit 1
             fi
             OCI_IMAGES="$(jq -cn --arg image "${SELECTED_IMAGE}" '[$image]')"
+          elif [[ "${EVENT_NAME}" == "push" && -n "${BEFORE}" && "${BEFORE}" != "0000000000000000000000000000000000000000" ]] \
+            && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            TARGETS="$(just changed-targets "${BEFORE}" HEAD)"
+            echo "==> push affected targets: ${TARGETS}"
+            if [[ "$(jq -r '.shared_hit' <<<"${TARGETS}")" == "true" ]]; then
+              OCI_IMAGES="$(jq -c '.oci_images' elements/targets.json)"
+            else
+              OCI_IMAGES="$(jq -c '.oci_images' <<<"${TARGETS}")"
+            fi
           else
             OCI_IMAGES="$(jq -c '.oci_images' elements/targets.json)"
           fi
-          echo "oci_images=${OCI_IMAGES}" >> "$GITHUB_OUTPUT"
+          {
+            echo "oci_images=${OCI_IMAGES}"
+            echo "any_oci=$(jq -r 'length > 0' <<<"${OCI_IMAGES}")"
+          } >> "$GITHUB_OUTPUT"
 
   oci-images:
     needs: matrix
-    if: github.event_name == 'push' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') && needs.matrix.outputs.any_oci == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -355,24 +301,12 @@ jobs:
       ARTIFACT_HUB_KEY_ID: ${{ secrets.ARTIFACT_HUB_KEY_ID }}
       ARTIFACT_HUB_KEY_SECRET: ${{ secrets.ARTIFACT_HUB_KEY_SECRET }}
 
-  vm-guest:
-    if: github.event_name == 'push' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/vm-guest.yml
-    permissions:
-      contents: write
-      attestations: write
-      id-token: write
-    with:
-      ref: ${{ github.event.client_payload.ref || github.ref }}
-    secrets:
-      CASD_CLIENT_KEY: ${{ secrets.CASD_CLIENT_KEY }}
-
-  # Compact status/duration summary across every target (OCI images x arch,
-  # manifest assembly, and the VM guest x arch) so slow BuildStream legs are
-  # visible at a glance instead of having to open each job individually.
+  # Compact status/duration summary across every target (OCI images x arch
+  # and manifest assembly) so slow BuildStream legs are visible at a glance
+  # instead of having to open each job individually.
   # `always()` so this never gates publication -- it is purely informational.
   summary:
-    needs: [oci-images, vm-guest]
+    needs: [oci-images]
     if: always() && (github.event_name == 'push' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-26.04
     timeout-minutes: 10

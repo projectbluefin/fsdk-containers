@@ -6,10 +6,7 @@ on:
     workflows: ["Build images", "Printing base bundle", "Printing runtime layer"]
     types: [completed]
 
-permissions:
-  actions: read
-  contents: read
-  issues: write
+permissions: {}
 
 concurrency:
   # One alert issue per workflow, so different workflows must not replace each other.
@@ -27,6 +24,10 @@ jobs:
        github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
     env:
       # Through env, never inline: the run name is data, not code.
       WORKFLOW: ${{ github.event.workflow_run.name }}
