@@ -1,0 +1,181 @@
+name: Release notes
+
+# Publishes a GitHub Release for each Freedesktop-SDK point release (or on
+# demand via workflow_dispatch) listing all published OCI containers, shared
+# runtime layers, machine images, and sysexts alongside component version diffs,
+# a grouped git-cliff changelog, and a machine-readable release-manifest.json.
+
+on:
+  # Runs only for completed successful pushes to main and checks out main
+  # directly; never checks out or executes pull-request code.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ["Build images"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Render release notes to the step summary without creating a release
+        type: boolean
+        default: false
+      tag:
+        description: Override release tag (defaults to v<fsdk_version>)
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just,git-cliff
+
+      - name: Install python dependencies
+        run: 'python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt'
+
+      - name: Resolve release tag and check immutability
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || false }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          FSDK_VERSION="$(just --evaluate fsdk_version)"
+          TAG="${INPUT_TAG:-v${FSDK_VERSION}}"
+          PRERELEASE=false
+          if [[ "${FSDK_VERSION,,}" == *beta* || "${FSDK_VERSION,,}" == *rc* ]]; then
+            PRERELEASE=true
+          fi
+          SKIP=false
+          if [[ "${DRY_RUN}" != "true" ]] && gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            echo "==> Release ${TAG} already exists (immutable); skipping."
+            SKIP=true
+          fi
+          {
+            echo "fsdk_version=${FSDK_VERSION}"
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+            echo "skip=${SKIP}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Collect published digests from GHCR
+        id: digests
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          FSDK_VERSION: ${{ steps.meta.outputs.fsdk_version }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          REGISTRY="ghcr.io/${OWNER}"
+          IMAGES_JSON='{}'
+          MISSING=()
+          while IFS= read -r img; do
+            REF="${REGISTRY}/${img}:${FSDK_VERSION}"
+            if DIGEST="$(skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REF}" 2>/dev/null | jq -r '.Digest // empty')" && [[ -n "${DIGEST}" ]]; then
+              IMAGES_JSON="$(jq -c --arg k "${img}" --arg d "${DIGEST}" '. + {($k): {digest: $d}}' <<< "${IMAGES_JSON}")"
+            else
+              MISSING+=("${img}")
+            fi
+          done < <(jq -r '.oci_images[]' elements/targets.json)
+
+          if (( ${#MISSING[@]} > 0 )) && [[ "${DRY_RUN}" != "true" ]]; then
+            echo "==> Skipping release: missing :${FSDK_VERSION} on GHCR for: ${MISSING[*]}"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LAYERS_JSON='{}'
+          if LAYER_DIGEST="$(skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REGISTRY}/printing-runtime-layer:latest" 2>/dev/null | jq -r '.Digest // empty')" && [[ -n "${LAYER_DIGEST}" ]]; then
+            LAYERS_JSON="$(jq -c --arg d "${LAYER_DIGEST}" '. + {"printing-runtime-layer": {digest: $d}}' <<< "${LAYERS_JSON}")"
+          fi
+          BUNDLE_TAGS='[]'
+          for arch in x86_64 aarch64; do
+            if skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REGISTRY}/printing-base-devel:${arch}-latest" >/dev/null 2>&1; then
+              BUNDLE_TAGS="$(jq -c --arg t "${arch}-latest" '. + [$t]' <<< "${BUNDLE_TAGS}")"
+            fi
+          done
+          LAYERS_JSON="$(jq -c --argjson t "${BUNDLE_TAGS}" '. + {"printing-base-devel": {tags: $t}}' <<< "${LAYERS_JSON}")"
+
+          jq -n --argjson oci "${IMAGES_JSON}" --argjson layers "${LAYERS_JSON}" \
+            '{oci_images: $oci, layers: $layers}' > digests.json
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog and release notes
+        if: steps.meta.outputs.skip != 'true' && steps.digests.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          PREV_TAG=""
+          while IFS= read -r t; do
+            if [[ "${t}" != "${TAG}" ]]; then
+              PREV_TAG="${t}"
+              break
+            fi
+          done < <(git tag --merged HEAD --sort=-v:refname --list 'v[0-9]*')
+
+          if [[ -n "${PREV_TAG}" ]]; then
+            git cliff --config cliff.toml --strip header "${PREV_TAG}..HEAD" > changelog.md
+          else
+            git cliff --config cliff.toml --strip header --unreleased > changelog.md
+          fi
+
+          python3 scripts/generate_release_notes.py \
+            --digests-json digests.json \
+            --changelog changelog.md \
+            --output-md release-notes.md \
+            --output-json release-manifest.json \
+            --repo "${REPO}" \
+            --registry "ghcr.io/${OWNER}"
+
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        if: >-
+          steps.meta.outputs.skip != 'true' &&
+          steps.digests.outputs.skip != 'true' &&
+          github.event.inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          FLAGS=()
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "${TAG}" release-manifest.json \
+            --repo "${REPO}" \
+            --title "Release ${TAG}" \
+            --notes-file release-notes.md \
+            "${FLAGS[@]}"

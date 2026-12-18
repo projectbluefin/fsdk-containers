@@ -18,6 +18,8 @@ on:
       - 'scripts/generate_image_elements.py'
       - 'scripts/verify_contract.py'
       - 'scripts/check_multiarch_refs.py'
+      - 'scripts/generate_release_notes.py'
+      - 'cliff.toml'
       - 'tests/test_catalog*.py'
       - 'tests/test_generated*.py'
       - 'tests/test_verify_contract*.py'

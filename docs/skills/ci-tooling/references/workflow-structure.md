@@ -36,6 +36,7 @@ Supporting workflows, none of which touch publication:
 | `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst` | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch. The only workflow here that writes to a branch |
 | `brew-nspawn.yml` | relevant brew/shared-input PRs, weekly, dispatch | PR source/seed behavioral tests and native artifact inspection; native x86_64/aarch64 `just verify-brew-boot` (both formats and offline user scopes) weekly/on demand |
 | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, four-hour reconciliation at minute 17, Sunday 03:17 UTC label sync, dispatch, repository-config push | Prow slash commands (`/kind`, `/area`, `/hold`, `/lgtm`, `/approve`, `/triage`, `/priority`), reviewers/approvers from `OWNERS`, and label sync; `lgtm` on events, `sweep lgtm` on reconciliation |
+| `release.yml` | completed successful `Build images` push on `main`, dispatch | publishes a GitHub Release (`v<fsdk_version>`) with multi-lane inventory of OCI containers, shared runtime layers, machine images, and sysexts, component version diffs, grouped `git-cliff` changelog, and `release-manifest.json` |
 
 The four-hour merge backstop trades lower scheduled runner use for up to four
 hours of reconciliation delay, plus GitHub scheduling delays. Weekly label
