@@ -127,14 +127,16 @@ key, so an isolated edit to `printing/foomatic-db.bst` does not change the tag.
 The bundle bypasses the stalled FSDK source cache for `cache.projectbluefin.io`
 (or upstream).
 
-The recipe retains `--network-retries 5` for errors marked temporary, but it
-does **not** retry `git_repo` fetch failures. In the pinned
+The recipe keeps `--network-retries 5` for errors marked temporary, but that
+flag does **not** cover `git_repo` fetch failures. In the pinned
 `buildstream-plugins-community` 2.3.1, `_git_utils.py` raises connection errors
 (including read timeouts) as `SourceError` without `temporary=True`; the
 [BuildStream SourceError API](https://docs.buildstream.build/master/buildstream.source.html#buildstream.source.SourceError)
-defaults that field to `False`. Do not treat this flag as protection against
-Git fetch timeouts: retrying those requires retrying the `bst build`
-invocation itself or changing the plugin's error classification.
+defaults that field to `False`. Because `--network-retries` cannot cover these
+errors, the recipe retries the whole `bst build` invocation through
+`scripts/retry-backoff.sh` (5 attempts, sleeping 15/30/60/120s between them).
+Each rerun uses the same local cache, so it reuses what already fetched and
+built.
 
 Everything else stays on gbm.gnome.org, cache.freedesktop-sdk.io and
 cache.projectbluefin.io; consumers pull it from there as usual.
@@ -142,10 +144,10 @@ cache.projectbluefin.io; consumers pull it from there as usual.
 - `ghcr.io/projectbluefin/printing-base-devel:<arch>-<full-key>` and
   `<arch>-latest`, from `main` only. Any other ref pushes
   `<arch>-test-<run_id>`.
-- ghcr login and push, plus keyless `cosign sign` and `cosign verify`, are
-  wrapped in `scripts/retry-backoff.sh`: transient registry or Sigstore
-  (Fulcio/Rekor) 5xx outages (seen on #678) must not fail an otherwise-good
-  build. Cosign's built-in HTTP client gives up after two attempts (~1s),
+- The `bst build`, ghcr login and push, plus keyless `cosign sign` and
+  `cosign verify`, are wrapped in `scripts/retry-backoff.sh`: transient Git
+  fetch failures (see above) and registry or Sigstore (Fulcio/Rekor) 5xx
+  outages (seen on #678) must not fail an otherwise-good build. Cosign's built-in HTTP client gives up after two attempts (~1s),
   which is too short to ride out a brief Rekor 500.
 - Keyless cosign signature on the digest (GitHub OIDC).
 - `ghcr-cleanup.yml` keeps the newest 5 tagged bundles per arch.
