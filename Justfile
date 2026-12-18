@@ -631,8 +631,10 @@ printing-base-bundle TAG: printing-base-check
     targets=(printing/base.bst printing/foomatic-db.bst)
     # --network-retries only covers errors marked temporary by the plugin.
     # git_repo fetch failures use SourceError(temporary=False), so this flag
-    # does not retry them (see docs/skills/printing-base.md).
-    just bst --network-retries 5 build \
+    # does not retry them (see docs/skills/printing-base.md). So the whole
+    # `bst build` is retried with backoff; a rerun in the same cache reuses
+    # what already built and fetched.
+    scripts/retry-backoff.sh just bst --network-retries 5 build \
         --ignore-project-source-remotes \
         --source-remote url=https://cache.projectbluefin.io:11001,push=false \
         "${targets[@]}"

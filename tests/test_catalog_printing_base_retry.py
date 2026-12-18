@@ -11,6 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT / ".github/workflows/printing-base.yml"
 WORKFLOW = WORKFLOW_PATH.read_text()
+JUSTFILE = (ROOT / "Justfile").read_text()
 HELPER = ROOT / "scripts/retry-backoff.sh"
 DIGEST = "sha256:" + "a" * 64
 
@@ -46,6 +47,19 @@ class PrintingBaseRetryTest(unittest.TestCase):
         self.assertTrue(verifies, "no cosign verify found in printing-base.yml")
         for line in verifies:
             self.assertIn("scripts/retry-backoff.sh", line, line)
+
+    def test_bundle_build_is_retried_as_a_whole(self):
+        # git fetch timeouts are SourceError(temporary=False), so
+        # --network-retries cannot retry them; the build itself must be retried.
+        recipe = JUSTFILE.split("\nprinting-base-bundle TAG", 1)[1]
+        recipe = recipe.split("\n[group(", 1)[0]
+        builds = [
+            line for line in recipe.splitlines()
+            if "just bst" in line and " build" in line
+            and not line.lstrip().startswith("#")
+        ]
+        self.assertEqual(len(builds), 1, builds)
+        self.assertIn("scripts/retry-backoff.sh just bst", builds[0])
 
     def _run_push_and_sign(self, sign_failures=0, verify_failures=0):
         data = yaml.safe_load(WORKFLOW)
