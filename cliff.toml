@@ -1,27 +1,33 @@
 # git-cliff configuration for projectbluefin/fsdk-containers
 #
-# Generates structured changelogs from Conventional Commits.
-# Consumed by the release workflow (reusable-release.yml).
-#
-# Usage in release.yml:
-#   - name: Install git-cliff
-#     uses: taiki-e/install-action@<sha>
-#     with:
-#       tool: git-cliff
-#   - name: Generate changelog
-#     run: git cliff --latest --strip header > CHANGELOG.md
+# Generates structured changelogs from Conventional Commits, separating real
+# container/sysext/runtime changes from CI, docs, and GitHub Actions pin churn.
+# Consumed by .github/workflows/release.yml and scripts/generate_release_notes.py.
 
 [changelog]
 header = ""
 body = """
-{% for group, commits in commits | group_by(attribute="group") %}
-### {{ group | upper_first }}
-{% for commit in commits %}
-- {{ commit.message | split(pat="\n") | first | trim }}\
-  {% if commit.scope %} (**{{ commit.scope }}**){% endif %}\
-  ({{ commit.id | truncate(length=7, end="") }})\
+{%- set primary_groups = ["Breaking Changes", "Features", "Bug Fixes", "Performance", "Component & Runtime Updates"] -%}
+{%- set maintenance_commits = [] -%}
+{%- for group, group_commits in commits | group_by(attribute="group") -%}
+  {%- if group in primary_groups %}
+### {{ group }}
+{% for commit in group_commits -%}
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ({{ commit.id | truncate(length=7, end="") }})
 {% endfor %}
-{% endfor %}
+  {%- else -%}
+    {%- set_global maintenance_commits = maintenance_commits | concat(with=group_commits) -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if maintenance_commits | length > 0 %}
+<details>
+<summary>CI, Docs & Maintenance ({{ maintenance_commits | length }} commits)</summary>
+
+{% for commit in maintenance_commits -%}
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ({{ commit.id | truncate(length=7, end="") }})
+{% endfor -%}
+</details>
+{% endif -%}
 """
 footer = """
 ---
@@ -34,19 +40,25 @@ conventional_commits = true
 filter_unconventional = true
 split_commits = false
 commit_parsers = [
+  # Skip merge commits
+  { message = "^Merge", skip = true },
+  # Breaking changes
+  { message = "^[a-z]+(\\([^)]+\\))?!:", group = "Breaking Changes" },
+  # Primary groups
   { message = "^feat", group = "Features" },
   { message = "^fix", group = "Bug Fixes" },
   { message = "^perf", group = "Performance" },
-  { message = "^refactor", group = "Refactoring" },
-  { message = "^docs", group = "Documentation" },
-  { message = "^ci", group = "CI/CD" },
-  { message = "^chore\\(deps\\)", group = "Dependencies" },
-  { message = "^chore", group = "Miscellaneous" },
-  { message = "^build", group = "Build" },
-  { message = "^test", group = "Testing" },
-  { message = "^revert", group = "Reverts" },
-  # Skip merge commits
-  { message = "^Merge", skip = true },
+  # Component & runtime bumps (keep ahead of generic chore(deps) / action pins)
+  { message = "^chore(\\(deps\\))?:.*(freedesktop-sdk|node\\.js|buildah|qemu|kubernetes|kubectl|argo|homebrew|pappl|nginx|mariadb|postgres|valkey|falco|volcano|just|yq)", group = "Component & Runtime Updates" },
+  # Maintenance (collapsed into <details>)
+  { message = "^chore\\(deps\\)", group = "Maintenance" },
+  { message = "^refactor", group = "Maintenance" },
+  { message = "^docs", group = "Maintenance" },
+  { message = "^ci", group = "Maintenance" },
+  { message = "^chore", group = "Maintenance" },
+  { message = "^build", group = "Maintenance" },
+  { message = "^test", group = "Maintenance" },
+  { message = "^revert", group = "Maintenance" },
 ]
 filter_commits = false
 tag_pattern = "v[0-9].*"

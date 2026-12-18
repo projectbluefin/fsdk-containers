@@ -91,6 +91,11 @@ tags:
         printf '%s\n%s\n' "$MINOR" "$V"
     fi
 
+# Preview release notes for the current FSDK version (offline, no GHCR lookup).
+[group('info')]
+release-notes:
+    python3 scripts/generate_release_notes.py
+
 # Print the OCI image names from the canonical manifest (elements/targets.json),
 # one per line. Single source of truth for the GHA build/manifest matrices,
 # `just validate`, and `just sbom`/`sboms` -- add a package here once, nowhere else.
