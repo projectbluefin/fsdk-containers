@@ -401,14 +401,14 @@ and the `gnome-build-meta` junction uses the `git_repo` source plugin
 (`buildstream-plugins-community`), whose `_git_utils.py` raises fetch failures
 (including this read timeout) as `SourceError` with the default
 `temporary=False`. So passing the flag builds without ever actually retrying
-the failure. `printing-base-bundle` carried the same flag for the same reason;
-it has been dropped there.
+the failure. `printing-base-bundle` keeps `--network-retries 5` for temporary
+errors, and wraps its whole `bst build` in `scripts/retry-backoff.sh` (5 attempts, 15/30/60/120s; reruns reuse its cache).
 
 Retry the *fetch* from the outside instead, then build once — the way
-`ps-printer-app`'s `fetch` recipe does. Do **not** wrap `bst build` itself in
-the retry loop: that also retries deterministic failures (compile error, bad
-ref, stale patch), rebuilding the failing element up to five times and risking
-the 180-minute job timeout before the leg reports red.
+`ps-printer-app`'s `fetch` recipe does. For a single-shot build leg, do **not**
+wrap `bst build` in the retry loop: that also retries deterministic failures
+(compile error, bad ref, stale patch), rebuilding the failing element up to
+five times and risking the 180-minute job timeout before the leg reports red.
 
 ```just
 for attempt in 1 2 3 4 5; do
