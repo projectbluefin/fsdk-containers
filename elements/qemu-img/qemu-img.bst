@@ -37,7 +37,7 @@ depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=custom.qemu-downloads depName=qemu extractVersion=qemu-(?<version>[0-9][^/]*)\.tar\.xz$
-  qemu_version: 11.1.4
+  qemu_version: 11.2.0
   hardening-flags: ""
   (?):
   - arch == "x86_64":
