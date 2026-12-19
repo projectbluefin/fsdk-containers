@@ -126,7 +126,18 @@ jobs:
           key: pip-sbom-0706fec3bedf6f73bd9d2fed32c2aed585feef8d
           restore-keys: pip-sbom-
 
+      # The Cosign bootstrap download from GitHub releases can stall (5 min curl
+      # SSL timeout, exit 28). A normal install takes ~1s, so bound each attempt
+      # and retry once on a fresh try, same as ORAS below.
       - name: Install Cosign
+        id: cosign
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Install Cosign (retry)
+        if: steps.cosign.outcome != 'success'
+        timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # The ORAS download from GitHub releases can stall (6 min request timeout,
@@ -445,7 +456,18 @@ jobs:
       - name: Install python dependencies
         run: 'python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt'
 
+      # The Cosign bootstrap download from GitHub releases can stall (5 min curl
+      # SSL timeout, exit 28). A normal install takes ~1s, so bound each attempt
+      # and retry once on a fresh try, same as ORAS below.
       - name: Install Cosign
+        id: cosign
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Install Cosign (retry)
+        if: steps.cosign.outcome != 'success'
+        timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # The ORAS download from GitHub releases can stall (6 min request timeout,
