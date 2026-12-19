@@ -129,7 +129,18 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # The ORAS download from GitHub releases can stall (6 min request timeout,
+      # then a hung tar extract) and used to eat the whole job timeout. A normal
+      # install takes ~1s, so bound each attempt and retry once on a fresh try.
       - name: Install ORAS
+        id: oras
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Install ORAS (retry)
+        if: steps.oras.outcome != 'success'
+        timeout-minutes: 3
         uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
 
       - name: Log in to ghcr
@@ -437,7 +448,18 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # The ORAS download from GitHub releases can stall (6 min request timeout,
+      # then a hung tar extract) and used to eat the whole job timeout. A normal
+      # install takes ~1s, so bound each attempt and retry once on a fresh try.
       - name: Install ORAS
+        id: oras
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Install ORAS (retry)
+        if: steps.oras.outcome != 'success'
+        timeout-minutes: 3
         uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
 
       - name: Log in to ghcr
