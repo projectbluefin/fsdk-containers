@@ -30,6 +30,23 @@ class OciImagesRetryTest(unittest.TestCase):
         for line in signs:
             self.assertIn("scripts/retry-backoff.sh cosign sign", line, line)
 
+    def test_cosign_install_is_bounded_and_retried(self):
+        first = (
+            "      - name: Install Cosign\n"
+            "        id: cosign\n"
+            "        continue-on-error: true\n"
+            "        timeout-minutes: 3\n"
+            "        uses: sigstore/cosign-installer@")
+        retry = (
+            "      - name: Install Cosign (retry)\n"
+            "        if: steps.cosign.outcome != 'success'\n"
+            "        timeout-minutes: 3\n"
+            "        uses: sigstore/cosign-installer@")
+        installs = WORKFLOW.count("uses: sigstore/cosign-installer@")
+        self.assertGreaterEqual(installs, 4)
+        self.assertEqual(WORKFLOW.count(first), installs // 2)
+        self.assertEqual(WORKFLOW.count(retry), installs // 2)
+
     def test_helper_backoff(self):
         text = HELPER.read_text()
         self.assertIn("15 30 60 120", text)
