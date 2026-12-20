@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 
@@ -161,6 +165,33 @@ class ReleaseNotesTests(unittest.TestCase):
         groups = {p.get("group") for p in cfg["git"]["commit_parsers"]}
         self.assertIn("Component & Runtime Updates", groups)
         self.assertIn("Maintenance", groups)
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_detect_prev_tag_ranks_prereleases_below_final(self):
+        # Regression for #724: git's plain version sort put v26.08rc.1 above
+        # v26.08.5, so release notes diffed against an old test build.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "test",
+                "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "test",
+                "GIT_COMMITTER_EMAIL": "test@example.invalid",
+            }
+
+            def git(*args: str) -> None:
+                subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+
+            git("init", "-q")
+            git("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init")
+            for tag in ("v26.08beta.3", "v26.08rc.1", "v26.08.5"):
+                git("-c", "tag.gpgsign=false", "tag", tag)
+
+            self.assertEqual(MOD._detect_prev_tag(repo, "v26.08.6"), "v26.08.5")
+            # The tag being released is skipped even when it is the newest.
+            git("-c", "tag.gpgsign=false", "tag", "v26.08.6")
+            self.assertEqual(MOD._detect_prev_tag(repo, "v26.08.6"), "v26.08.5")
 
 
 if __name__ == "__main__":
