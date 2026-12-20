@@ -1,0 +1,160 @@
+kind: manual
+description: |
+  Build NFS-Ganesha userspace NFSv4 server (FSAL VFS only) from the official
+  upstream release tarballs for the distroless nfs-ganesha image.
+
+  Modeled on izdock/nfs-ganesha's VFS build recipe, adapted for a shell-free
+  distroless NFSv4-only container:
+  - Pure NFSv4.0/4.1/4.2 on TCP port 2049 (NFSv3, NLM, RQUOTA, rpcbind,
+    D-Bus, GSS, LTTng, and cluster FSALs all disabled).
+  - -DALLOCATOR=libc (FSDK glibc).
+  - -DUSE_MONITORING=ON (bundles header-only prometheus-cpp-lite).
+  - -DUSE_NFSIDMAP=OFF (numeric owners + /etc/passwd, no nfs-utils).
+  - ACLs OFF (avoids per-file ACL RPC overhead in `ls -l`), with
+    -Wl,--no-as-needed,-lacl linker flag for Ganesha's src/os/linux/acl.c.
+
+sources:
+- kind: tar
+  url: github:nfs-ganesha/nfs-ganesha/archive/refs/tags/V%{ganesha_version}.tar.gz
+  ref: 9469f799a535f846435abadce929f7f1073f0f98e37863fe52eb2fec77805c11
+- kind: tar
+  url: github:nfs-ganesha/ntirpc/archive/refs/tags/v%{ntirpc_version}.tar.gz
+  ref: 60f1101e9241660e27da71342b8e2b8c07912b9c67b278bcce084adf363d19dc
+  directory: src/libntirpc
+- kind: tar
+  url: github:biaks/prometheus-cpp-lite/archive/%{prometheus_cpp_lite_commit}.tar.gz
+  ref: f115ff5ba0194358a4784912b103521804db435f75a9cfa52bc4df3b1aa9e7b8
+  directory: src/libntirpc/src/monitoring/prometheus-cpp-lite
+
+build-depends:
+- freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+- freedesktop-sdk.bst:components/gcc.bst
+- freedesktop-sdk.bst:components/cmake.bst
+- freedesktop-sdk.bst:components/ninja.bst
+- freedesktop-sdk.bst:components/bison.bst
+- freedesktop-sdk.bst:components/flex.bst
+- freedesktop-sdk.bst:components/pkg-config.bst
+- freedesktop-sdk.bst:components/sed.bst
+- freedesktop-sdk.bst:components/grep.bst
+- freedesktop-sdk.bst:components/gawk.bst
+- freedesktop-sdk.bst:bootstrap/coreutils.bst
+
+depends:
+- freedesktop-sdk.bst:components/liburcu.bst
+- freedesktop-sdk.bst:components/libcap.bst
+- freedesktop-sdk.bst:bootstrap/acl.bst
+- freedesktop-sdk.bst:components/util-linux.bst
+- freedesktop-sdk.bst:components/openssl.bst
+
+variables:
+  strip-binaries: ""
+  # renovate: datasource=github-tags depName=nfs-ganesha/nfs-ganesha extractVersion=^V(?<version>.+)$
+  ganesha_version: "15.12"
+  # renovate: datasource=github-tags depName=nfs-ganesha/ntirpc extractVersion=^v(?<version>.+)$
+  ntirpc_version: "15.11"
+  prometheus_cpp_lite_commit: "48d09c45ee6deb90e02579b03037740e1c01fd27"
+  hardening-flags: ""
+  (?):
+  - arch == "x86_64":
+      hardening-flags: "-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 -fcf-protection=full"
+  - arch == "aarch64":
+      hardening-flags: "-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 -mbranch-protection=standard"
+
+environment:
+  MAXJOBS: "%{max-jobs}"
+environment-nocache:
+- MAXJOBS
+
+config:
+  configure-commands:
+  - |
+    cmake -S src -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -Wno-dev \
+      -DCMAKE_INSTALL_PREFIX=/usr \
+      -DCMAKE_INSTALL_SBINDIR=bin \
+      -DCMAKE_INSTALL_LIBDIR="%{libdir}" \
+      -DLIB_INSTALL_DIR="%{libdir}" \
+      -DCMAKE_INSTALL_RPATH="%{libdir}" \
+      -DUSE_FSAL_CEPH=OFF \
+      -DUSE_FSAL_GLUSTER=OFF \
+      -DUSE_FSAL_LUSTRE=OFF \
+      -DUSE_FSAL_LIZARDFS=OFF \
+      -DUSE_FSAL_SAUNAFS=OFF \
+      -DUSE_FSAL_XFS=OFF \
+      -DUSE_FSAL_GPFS=OFF \
+      -DUSE_FSAL_RGW=OFF \
+      -DUSE_FSAL_KVSFS=OFF \
+      -DUSE_FSAL_PROXY_V3=OFF \
+      -DUSE_FSAL_PROXY_V4=OFF \
+      -DRADOS_URLS=OFF \
+      -DUSE_RADOS_RECOV=OFF \
+      -D_MSPAC_SUPPORT=OFF \
+      -DUSE_GSS=OFF \
+      -DUSE_LTTNG=OFF \
+      -DUSE_ADMIN_TOOLS=OFF \
+      -DUSE_GUI_ADMIN_TOOLS=OFF \
+      -DUSE_MAN_PAGE=OFF \
+      -DUSE_UNWIND=OFF \
+      -DUSE_DBUS=OFF \
+      -DUSE_NFS3=OFF \
+      -DUSE_NLM=OFF \
+      -DUSE_RQUOTA=OFF \
+      -DRPCBIND=OFF \
+      -DUSE_MONITORING=ON \
+      -DUSE_NFSIDMAP=OFF \
+      -DALLOCATOR=libc \
+      -DENABLE_VFS_POSIX_ACL=OFF \
+      -DENABLE_RFC_ACL=OFF \
+      -DUSE_NFSACL3=OFF \
+      -DCMAKE_C_FLAGS="%{hardening-flags}" \
+      -DCMAKE_CXX_FLAGS="%{hardening-flags}" \
+      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-as-needed,-lacl"
+
+  build-commands:
+  - ninja -C build -j"${MAXJOBS}"
+
+  install-commands:
+  - DESTDIR="%{install-root}" ninja -C build install
+  - |
+    if [ -d "%{install-root}/usr/sbin" ] && [ ! -L "%{install-root}/usr/sbin" ]; then
+      mkdir -p "%{install-root}/usr/bin"
+      mv "%{install-root}/usr/sbin/"* "%{install-root}/usr/bin/" 2>/dev/null || true
+      rmdir "%{install-root}/usr/sbin"
+    fi
+    if [ -d "%{install-root}/usr/lib64" ] && [ ! -L "%{install-root}/usr/lib64" ]; then
+      mkdir -p "%{install-root}%{libdir}"
+      cp -a "%{install-root}/usr/lib64/." "%{install-root}%{libdir}/"
+      rm -rf "%{install-root}/usr/lib64"
+    fi
+  - rm -rf "%{install-root}/usr/include" "%{install-root}/usr/share/doc" \
+      "%{install-root}/usr/lib/systemd" "%{install-root}/etc/sysconfig" \
+      "%{install-root}/etc/logrotate.d" "%{install-root}/etc/dbus-1"
+  - mkdir -p "%{install-root}/exports" "%{install-root}/run/ganesha" \
+      "%{install-root}/var/lib/nfs/ganesha" "%{install-root}/etc/ganesha"
+  - ln -sf /proc/mounts "%{install-root}/etc/mtab"
+  - |
+    cat > "%{install-root}/etc/ganesha/ganesha.conf" <<'EOF'
+    NFS_Core_Param {
+        Protocols = 4;
+        Enable_NLM = false;
+        Enable_RQUOTA = false;
+        NFS_Port = 2049;
+    }
+    NFSv4 {
+        Graceless = true;
+        Allow_Numeric_Owners = true;
+    }
+    EXPORT {
+        Export_Id = 1;
+        Path = /exports;
+        Pseudo = /exports;
+        Access_Type = RW;
+        Squash = No_Root_Squash;
+        Protocols = 4;
+        Transports = TCP;
+        FSAL {
+            Name = VFS;
+        }
+    }
+    EOF
