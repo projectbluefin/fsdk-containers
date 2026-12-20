@@ -1,0 +1,144 @@
+name: nfs-ganesha
+kind: distroless
+description: Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-sdk
+export_description: Distroless NFS-Ganesha userspace NFSv4 file server built on freedesktop-sdk
+keywords: distroless,freedesktop-sdk,bluefin,nfs-ganesha,nfs
+entrypoint: ["/usr/bin/ganesha.nfsd"]
+# ganesha.nfsd has no dry-run config-validation flag (-T prints built-in
+# defaults without reading ganesha.conf, and -x only applies during full
+# daemon startup), so -v is used for the one-shot smoke check.
+smoke:
+  args: ["-v"]
+stack:
+  depends:
+    - base/base-stack.bst
+    - nfs-ganesha/nfs-ganesha.bst
+gates:
+  require_paths:
+    - usr/share/zoneinfo/UTC
+    - usr/bin/ganesha.nfsd
+    - etc/mtab
+    - etc/ganesha/ganesha.conf
+  forbid_binaries:
+    - bits
+    - blkid
+    - blkpr
+    - blockdev
+    - cal
+    - capsh
+    - chcpu
+    - chmem
+    - choom
+    - chrt
+    - col
+    - colcrt
+    - colrm
+    - column
+    - copyfilerange
+    - coresched
+    - ctrlaltdel
+    - econftool
+    - eject
+    - enosys
+    - exch
+    - fadvise
+    - fallocate
+    - file
+    - fincore
+    - findfs
+    - findmnt
+    - flock
+    - getcap
+    - getino
+    - getopt
+    - getpcaps
+    - hardlink
+    - hexdump
+    - hwclock
+    - i386
+    - ionice
+    - ipcmk
+    - ipcrm
+    - ipcs
+    - irqtop
+    - isosize
+    - last
+    - lastb
+    - lastlog2
+    - ldattach
+    - linux32
+    - linux64
+    - logger
+    - look
+    - lsblk
+    - lsclocks
+    - lscpu
+    - lsfd
+    - lsipc
+    - lsirq
+    - lslocks
+    - lsmem
+    - lsns
+    - mcookie
+    - mesg
+    - more
+    - mountpoint
+    - namei
+    - nsenter
+    - openssl
+    - pipesz
+    - prlimit
+    - readprofile
+    - rename
+    - renice
+    - rev
+    - rfkill
+    - rtcwake
+    - script
+    - scriptlive
+    - scriptreplay
+    - setarch
+    - setcap
+    - setpgid
+    - setsid
+    - setterm
+    - sqlite3
+    - swaplabel
+    - taskset
+    - uclampset
+    - ul
+    - uname26
+    - unshare
+    - unzstd
+    - utmpdump
+    - uuidd
+    - uuidgen
+    - uuidparse
+    - waitpid
+    - wdctl
+    - whereis
+    - x86_64
+    - zramctl
+    - zstd
+    - zstdcat
+    - zstdgrep
+    - zstdless
+    - zstdmt
+slim:
+  # Runtime closure of util-linux (libblkid/libuuid), libcap, openssl, sqlite,
+  # file, and zstd ships ~95 CLI utilities that ganesha.nfsd never execs.
+  extra: |
+    rm -rf /layer/usr/share/misc/magic.mgc /layer/usr/share/bash-completion
+    rm -f /layer/usr/bin/{bits,blkid,blkpr,blockdev,cal,capsh,chcpu,chmem,choom,chrt} \
+      /layer/usr/bin/{col,colcrt,colrm,column,copyfilerange,coresched,ctrlaltdel} \
+      /layer/usr/bin/{econftool,eject,enosys,exch,fadvise,fallocate,file,fincore} \
+      /layer/usr/bin/{findfs,findmnt,flock,getcap,getino,getopt,getpcaps,hardlink} \
+      /layer/usr/bin/{hexdump,hwclock,i386,ionice,ipcmk,ipcrm,ipcs,irqtop,isosize} \
+      /layer/usr/bin/{last,lastb,lastlog2,ldattach,linux32,linux64,logger,look} \
+      /layer/usr/bin/{lsblk,lsclocks,lscpu,lsfd,lsipc,lsirq,lslocks,lsmem,lsns} \
+      /layer/usr/bin/{mcookie,mesg,more,mountpoint,namei,nsenter,openssl,pipesz} \
+      /layer/usr/bin/{prlimit,readprofile,rename,renice,rev,rfkill,rtcwake,script} \
+      /layer/usr/bin/{scriptlive,scriptreplay,setarch,setcap,setpgid,setsid,setterm} \
+      /layer/usr/bin/{sqlite3,swaplabel,taskset,uclampset,ul,uname26,unshare,unzstd} \
+      /layer/usr/bin/{utmpdump,uuidd,uuidgen,uuidparse,waitpid,wdctl,whereis,x86_64} \
+      /layer/usr/bin/{zramctl,zstd,zstdcat,zstdgrep,zstdless,zstdmt}
