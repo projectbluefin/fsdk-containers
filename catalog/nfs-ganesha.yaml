@@ -4,6 +4,9 @@ description: Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-
 export_description: Distroless NFS-Ganesha userspace NFSv4 file server built on freedesktop-sdk
 keywords: distroless,freedesktop-sdk,bluefin,nfs-ganesha,nfs
 entrypoint: ["/usr/bin/ganesha.nfsd"]
+# ganesha.nfsd has no dry-run config-validation flag (-T prints built-in
+# defaults without reading ganesha.conf, and -x only applies during full
+# daemon startup), so -v is used for the one-shot smoke check.
 smoke:
   args: ["-v"]
 stack:

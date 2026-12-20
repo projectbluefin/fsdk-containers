@@ -135,6 +135,8 @@ config:
   - ln -sf /proc/mounts "%{install-root}/etc/mtab"
   - |
     cat > "%{install-root}/etc/ganesha/ganesha.conf" <<'EOF'
+    # Secure-by-default starting point: denies export access until overridden
+    # by mounting your own /etc/ganesha/ganesha.conf.
     NFS_Core_Param {
         Protocols = 4;
         Enable_NLM = false;
@@ -142,19 +144,23 @@ config:
         NFS_Port = 2049;
     }
     NFSv4 {
-        Graceless = true;
         Allow_Numeric_Owners = true;
     }
     EXPORT {
         Export_Id = 1;
         Path = /exports;
         Pseudo = /exports;
-        Access_Type = RW;
-        Squash = No_Root_Squash;
+        Access_Type = None;
+        Squash = Root_Squash;
         Protocols = 4;
         Transports = TCP;
         FSAL {
             Name = VFS;
         }
+        # Grant access explicitly per client CIDR when overriding this config:
+        # CLIENT {
+        #     Clients = 10.0.0.0/8;
+        #     Access_Type = RW;
+        # }
     }
     EOF

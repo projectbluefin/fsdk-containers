@@ -1,17 +1,17 @@
 ---
 name: bst-packaging
 version: "1.0"
-last_updated: 2026-08-09
+last_updated: 2026-12-20
 id: bst-packaging
-one_line_purpose: Build an upstream Go or Rust tool from source when FSDK ships no component for it.
+one_line_purpose: Build an upstream Go, Rust, or C/CMake tool from source when FSDK ships no component for it.
 entry_point: docs/skills/bst-packaging.md
 category: ci-ops
 mcp_compliance_level: partial
 optimization_status: draft
 status: active
 dependencies: []
-tags: [buildstream, packaging, go, rust, provenance]
-description: "Build an upstream project from source in a BuildStream element when FSDK has no component for it — Go (go_module), Rust (cargo2), and the pre-built-binary fallback."
+tags: [buildstream, packaging, go, rust, c, cmake, provenance]
+description: "Build an upstream Go, Rust, or C/CMake project from source in a BuildStream element when FSDK has no component for it — Go (go_module), Rust (cargo2), C/CMake (manual), and the pre-built-binary fallback."
 metadata:
   type: procedure
   context7-sources:
@@ -130,6 +130,31 @@ variables:
 **The `cargo2` block is generated output — never hand-write or hand-edit it.** It is
 derived from `Cargo.lock`. After bumping the git ref, enter the build sandbox to get
 the new `Cargo.lock`, regenerate, and replace the whole block.
+
+## C / CMake (manual)
+
+When packaging an upstream C/C++ project with `kind: manual` and `cmake` + `ninja` (e.g.
+`elements/nfs-ganesha/nfs-ganesha.bst`):
+
+- **Vendor git submodules as `kind: tar` sources with `directory:`**: BuildStream's
+  sandbox has no network, so upstream submodules (such as `ntirpc` and
+  `prometheus-cpp-lite`) must be pinned as separate `tar` sources extracted directly into
+  their submodule paths (`directory: src/libntirpc/...`).
+- **Force-link hidden dependencies when CMake toggles turn features off**: Some upstream
+  builds still reference symbols from a library even when its CMake option is `OFF`
+  (e.g. `nfs-ganesha` `src/os/linux/acl.c` needs `libacl` even with ACL options `OFF`).
+  Pass `-DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-as-needed,-lacl"` if `--as-needed` drops
+  the library.
+- **Normalize `usr/lib64` and `usr/sbin` in `install-commands`**: Upstream CMake projects
+  sometimes install into `/usr/sbin` or `/usr/lib64` despite `-DCMAKE_INSTALL_LIBDIR` /
+  `-DCMAKE_INSTALL_SBINDIR`. Move `/usr/sbin/*` into `/usr/bin/` and `/usr/lib64/*` into
+  `%{libdir}/` so everything lands in FSDK's merged-usr multiarch layout.
+- **Disable unused daemons/RPC/cluster features at configure time and prune runtime CLIs**:
+  Turn off unused protocols and integrations (`USE_NFS3=OFF`, `USE_NLM=OFF`,
+  `USE_RQUOTA=OFF`, `RPCBIND=OFF`, `USE_DBUS=OFF`) to keep the runtime closure minimal,
+  then prune any transitive CLI binaries (from `util-linux`, `libcap`, `openssl`, etc.)
+  via `slim.extra` and assert their absence in `gates.forbid_binaries` in
+  `catalog/<name>.yaml`.
 
 ## Pre-built binaries — the fallback, not the default
 
