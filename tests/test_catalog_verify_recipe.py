@@ -701,6 +701,20 @@ class NonRootContractGateTests(VerifyRecipeTestCase):
             "non-root contract path missing: /home/nonroot/",
         )
 
+    def test_custom_nonroot_uid_missing_passwd_entry_fails(self):
+        old = os.environ.get("STUB_IMAGE_USER")
+        os.environ["STUB_IMAGE_USER"] = "1001:1001"
+        try:
+            self.assertFailed(
+                self.run_verify(EXPECTED_USER="1001:1001"),
+                "/etc/passwd missing entry for 1001:1001",
+            )
+        finally:
+            if old is None:
+                os.environ.pop("STUB_IMAGE_USER", None)
+            else:
+                os.environ["STUB_IMAGE_USER"] = old
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -497,15 +497,14 @@ verify:
 
     # Non-root contract (#120): numeric uid:gid in Config.User, matching
     # /etc/passwd and /etc/group entries, and /home/nonroot directory.
+    # UID 0 is only reachable when the catalog record declares an explicit
+    # `user` override with a documented reason.
     ACTUAL_USER="$({{sudo_cmd}} podman image inspect "$REF" | jq -r '.[0].Config.User // empty')"
     if [ "$ACTUAL_USER" != "$EXPECTED_USER" ]; then
         echo "FAIL: Config.User is '$ACTUAL_USER', expected '$EXPECTED_USER'" >&2
         failed=1
     elif ! [[ "$ACTUAL_USER" =~ ^[0-9]+:[0-9]+$ ]]; then
         echo "FAIL: Config.User '$ACTUAL_USER' must be numeric uid:gid" >&2
-        failed=1
-    elif [ "${ALLOW_ROOT:-0}" -ne 1 ] && [ "${ACTUAL_USER%%:*}" -eq 0 ]; then
-        echo "FAIL: Config.User '$ACTUAL_USER' runs as UID 0 without an explicit override" >&2
         failed=1
     else
         echo "OK: Config.User=$ACTUAL_USER"
@@ -517,18 +516,20 @@ verify:
             failed=1
         fi
     done
-    if [ "$EXPECTED_USER" = "65532:65532" ]; then
-        if ! tar -xOf "$TARBALL" etc/passwd 2>/dev/null | grep -qE '^nonroot:x:65532:65532:'; then
-            echo "FAIL: /etc/passwd missing nonroot:x:65532:65532: entry" >&2
+    exp_uid="${EXPECTED_USER%%:*}"
+    exp_gid="${EXPECTED_USER##*:}"
+    if [ "$exp_uid" != "0" ]; then
+        if ! tar -xOf "$TARBALL" etc/passwd 2>/dev/null | grep -qE "^[^:]+:x:${exp_uid}:${exp_gid}:"; then
+            echo "FAIL: /etc/passwd missing entry for ${EXPECTED_USER}" >&2
             failed=1
         else
-            echo "OK: /etc/passwd has nonroot 65532:65532"
+            echo "OK: /etc/passwd has entry for ${EXPECTED_USER}"
         fi
-        if ! tar -xOf "$TARBALL" etc/group 2>/dev/null | grep -qE '^nonroot:x:65532:'; then
-            echo "FAIL: /etc/group missing nonroot:x:65532: entry" >&2
+        if ! tar -xOf "$TARBALL" etc/group 2>/dev/null | grep -qE "^[^:]+:x:${exp_gid}:"; then
+            echo "FAIL: /etc/group missing entry for gid ${exp_gid}" >&2
             failed=1
         else
-            echo "OK: /etc/group has nonroot 65532"
+            echo "OK: /etc/group has entry for gid ${exp_gid}"
         fi
     fi
 

@@ -8,6 +8,9 @@ entrypoint: ["/usr/bin/buildah"]
 # up crun's namespaces, so RUN steps default to chroot isolation. Override with
 # BUILDAH_ISOLATION=oci under --privileged.
 env: ["BUILDAH_ISOLATION=chroot"]
+user:
+  value: "0:0"
+  reason: "Rootless buildah needs /etc/subuid ranges and newuidmap/newgidmap, which this image does not ship; matches quay.io/buildah/stable."
 # storage.conf pins overlay + mount_program=/usr/bin/fuse-overlayfs, same as
 # quay.io/buildah/stable, so `bud` needs /dev/fuse (--device /dev/fuse or
 # --privileged). No-FUSE escape (measured 2026-10-10, buildah 1.45.1):

@@ -68,7 +68,7 @@ config:
         config:
           Entrypoint: ['/usr/bin/buildah']
           Env: ['BUILDAH_ISOLATION=chroot']
-          User: '65532:65532'
+          User: '0:0'
           Labels:
             'org.opencontainers.image.title': 'buildah'
             'org.opencontainers.image.description': 'Distroless Buildah container-building tool built on freedesktop-sdk'
