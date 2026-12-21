@@ -414,7 +414,7 @@ def render_markdown(manifest: dict[str, Any], changelog: str = "") -> str:
             "  --certificate-oidc-issuer='https://token.actions.githubusercontent.com'",
             "",
             "# SLSA build provenance attestation",
-            f"gh attestation verify oci://{registry}/base:{ver} -R {repo}",
+            f"gh attestation verify oci://{registry}/base:{ver} -R {repo} --signer-repo {repo}",
             "",
             "# Discover attached SPDX 2.3 SBOM referrer",
             f"oras discover {registry}/base:{ver}",

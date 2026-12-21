@@ -109,7 +109,9 @@ config:
       -DUSE_NFSACL3=OFF \
       -DCMAKE_C_FLAGS="%{hardening-flags}" \
       -DCMAKE_CXX_FLAGS="%{hardening-flags}" \
-      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-as-needed,-lacl"
+      -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,relro,-z,now -Wl,-z,noexecstack" \
+      -DCMAKE_MODULE_LINKER_FLAGS="-Wl,-z,relro,-z,now -Wl,-z,noexecstack" \
+      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,relro,-z,now -Wl,-z,noexecstack -Wl,--no-as-needed,-lacl"
 
   build-commands:
   - ninja -C build -j"${MAXJOBS}"

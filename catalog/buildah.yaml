@@ -35,6 +35,18 @@ gates:
     - usr/bin/fuse-overlayfs
     - usr/bin/crun
     - usr/libexec/podman/netavark
+  forbid_paths:
+    - usr/share/misc/magic.mgc
+    - usr/libexec/podman/aardvark-dns
+    - usr/share/bash-completion/
+  forbid_binaries:
+    - dmesg
+    - fdisk
+    - nsenter
+    - capsh
+    - lz4
+    - file
+    - hmac256
 slim:
   # Runtime closure of fuse-overlayfs (fuse3 -> util-linux-full -> libmagic,
   # libcap-ng) and crun (libcap; systemd-libs -> libgcrypt, lz4) ships ~130

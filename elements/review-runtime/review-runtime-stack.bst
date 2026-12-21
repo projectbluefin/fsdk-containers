@@ -12,7 +12,6 @@ depends:
   - node/node-stack.bst
   - freedesktop-sdk.bst:components/git.bst
   - freedesktop-sdk.bst:components/curl.bst
-  - freedesktop-sdk.bst:bootstrap/bash.bst
   - freedesktop-sdk.bst:components/diffutils.bst
   - freedesktop-sdk.bst:components/findutils.bst
   - freedesktop-sdk.bst:components/gawk.bst

@@ -1,5 +1,7 @@
 # fsdk-containers
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/projectbluefin/fsdk-containers/badge)](https://scorecard.dev/viewer/?uri=github.com/projectbluefin/fsdk-containers)
+
 **Bringing distroless patterns to [freedesktop-sdk](https://gitlab.com/freedesktop-sdk/freedesktop-sdk) (FSDK) containers.**
 
 FSDK already maintains beautifully patched, reproducible builds of glibc and

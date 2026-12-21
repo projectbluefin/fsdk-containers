@@ -17,12 +17,14 @@ variables:
   (@):
     - include/slim.yml
     - include/slim-git.yml
+    - include/slim-python.yml
     - include/fsdk-version.yml
 
 config:
   commands:
     - "%{slim-shell-enabled-commands}"
     - "%{slim-git-commands}"
+    - "%{slim-python-commands}"
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do

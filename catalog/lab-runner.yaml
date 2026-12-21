@@ -9,7 +9,7 @@ smoke:
   args: ["version", "--short"]
   shell_probe: >-
     kubectl version --client >/dev/null && curl --version && git --version &&
-    jq --version && python3 --version && skopeo --version
+    jq --version && python3 --version && skopeo --version && nginx -v
 compose:
   exclude_omit:
     - domain: shells
@@ -19,7 +19,7 @@ compose:
         them buys nothing. Declared rather than silently divergent.
 slim:
   # Drops perl, which rides in only as git's dependency. See include/slim-git.yml.
-  includes: [slim-git.yml]
+  includes: [slim-git.yml, slim-python.yml]
 stack:
   depends:
     - base/base-stack.bst
@@ -73,6 +73,7 @@ gates:
     - file
     - gzip
     - bwrap
+    - nginx
   require_paths:
     - usr/share/terminfo/x/xterm-256color
     - usr/share/terminfo/t/tmux-256color

@@ -14,4 +14,3 @@ depends:
   - freedesktop-sdk.bst:components/sqlite.bst
   - freedesktop-sdk.bst:components/libgpg-error.bst
   - freedesktop-sdk.bst:components/glib.bst
-  - freedesktop-sdk.bst:components/pkg-config.bst
