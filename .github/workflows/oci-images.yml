@@ -98,6 +98,8 @@ jobs:
     outputs:
       digest: ${{ steps.resolve-digest.outputs.digest }}
       tag: ${{ steps.resolve-digest.outputs.tag }}
+      second_digest: ${{ steps.resolve-digest.outputs.second_digest }}
+      second_tag: ${{ steps.resolve-digest.outputs.second_tag }}
     # This reusable workflow is invoked once per image, so this only waits for
     # the x86_64 and aarch64 legs for the matching image.
     needs: build
@@ -227,7 +229,7 @@ jobs:
           # login step wrote to ~/.docker/config.json).
           INDEX_LABELS="$(skopeo inspect --no-tags --config --creds "${ACTOR}:${GH_TOKEN}" "docker://${REPO}@${X86_DIGEST}" \
             | jq -r '.config.Labels // {} | to_entries[]
-                     | select(.key | startswith("org.opencontainers.image.") or startswith("io.artifacthub.package."))
+                     | select(.key | startswith("org.opencontainers.image.") or startswith("io.artifacthub.package.") or startswith("io.projectbluefin."))
                      | "\(.key)=\(.value)"')"
           if ! grep -q '^org\.opencontainers\.image\.description=.' <<< "${INDEX_LABELS}"; then
             echo "ERROR: ${REPO}@${X86_DIGEST} has no org.opencontainers.image.description label to promote to the index" >&2
@@ -303,6 +305,24 @@ jobs:
         with:
           subject-name: ${{ env.BUILD_IMAGE_REGISTRY }}/${{ inputs.image }}
           subject-digest: ${{ steps.resolve-digest.outputs.second_digest }}
+          push-to-registry: true
+
+      - name: Attest SBOM
+        if: steps.resolve-digest.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.BUILD_IMAGE_REGISTRY }}/${{ inputs.image }}
+          subject-digest: ${{ steps.resolve-digest.outputs.digest }}
+          sbom-path: ${{ inputs.image }}.spdx.json
+          push-to-registry: true
+
+      - name: Attest SBOM for point tag
+        if: steps.resolve-digest.outputs.second_digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.BUILD_IMAGE_REGISTRY }}/${{ inputs.image }}
+          subject-digest: ${{ steps.resolve-digest.outputs.second_digest }}
+          sbom-path: ${{ inputs.image }}.spdx.json
           push-to-registry: true
 
       - name: Tag signed and attested indexes
@@ -441,10 +461,12 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     env:
       REPO: ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}
       TAG: ${{ needs.manifest.outputs.tag }}
       MANIFEST_DIGEST: ${{ needs.manifest.outputs.digest }}
+      SECOND_MANIFEST_DIGEST: ${{ needs.manifest.outputs.second_digest }}
     steps:
       # Checkout is needed so the publish-smoke command can be derived from
       # the catalog record (scripts/verify_contract.py) instead of a
@@ -542,15 +564,32 @@ jobs:
           fi
 
       - name: Verify published manifest signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cosign verify \
-            --certificate-identity-regexp='^https://github\.com/projectbluefin/fsdk-containers/\.github/workflows/oci-images\.yml@' \
-            --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
-            "${REPO}@${MANIFEST_DIGEST}"
+          for d in "${MANIFEST_DIGEST}" "${SECOND_MANIFEST_DIGEST}"; do
+            [[ -n "${d}" ]] || continue
+            cosign verify \
+              --certificate-identity-regexp='^https://github\.com/projectbluefin/fsdk-containers/\.github/workflows/oci-images\.yml@' \
+              --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
+              "${REPO}@${d}"
+            gh attestation verify "oci://${REPO}@${d}" \
+              -R "${GITHUB_REPOSITORY}" \
+              --signer-repo "${GITHUB_REPOSITORY}"
+          done
 
       - name: Verify published SBOM referrer
         run: |
           set -euo pipefail
-          oras discover "${REPO}@${MANIFEST_DIGEST}" --format json \
-            | jq -e '.. | objects | select(.artifactType == "application/vnd.spdx+json")' >/dev/null
+          for d in "${MANIFEST_DIGEST}" "${SECOND_MANIFEST_DIGEST}"; do
+            [[ -n "${d}" ]] || continue
+            SBOM_DIGEST="$(oras discover "${REPO}@${d}" --format json \
+              | jq -r '[.. | objects | select(.artifactType == "application/vnd.spdx+json") | .digest] | last // empty')"
+            test -n "${SBOM_DIGEST}"
+            cosign verify \
+              --certificate-identity-regexp='^https://github\.com/projectbluefin/fsdk-containers/\.github/workflows/oci-images\.yml@' \
+              --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
+              "${REPO}@${SBOM_DIGEST}"
+          done

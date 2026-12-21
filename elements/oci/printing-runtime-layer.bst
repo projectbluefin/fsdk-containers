@@ -47,10 +47,17 @@ config:
           Labels:
             'org.opencontainers.image.title': 'printing-runtime-layer'
             'org.opencontainers.image.description': 'Shared printing runtime (CUPS, cups-filters, ghostscript, PAPPL, python3, bash) that every projectbluefin printer application publishes as its first, deduplicated layer'
+            'org.opencontainers.image.version': '%{fsdk-version}'
             'org.opencontainers.image.vendor': 'Project Bluefin'
             'org.opencontainers.image.licenses': 'Apache-2.0'
             'org.opencontainers.image.url': 'https://github.com/projectbluefin/fsdk-containers'
             'org.opencontainers.image.source': 'https://github.com/projectbluefin/fsdk-containers'
+            'org.opencontainers.image.documentation': 'https://github.com/projectbluefin/fsdk-containers#readme'
+            'io.projectbluefin.fsdk.version': '%{fsdk-version}'
+            'io.artifacthub.package.readme-url': 'https://raw.githubusercontent.com/projectbluefin/fsdk-containers/main/README.md'
+            'io.artifacthub.package.logo-url': 'https://projectbluefin.io/logo.png'
+            'io.artifacthub.package.license': 'Apache-2.0'
+            'io.artifacthub.package.maintainers': '[{"name":"Project Bluefin","email":"maintainers@projectbluefin.io"}]'
             'io.artifacthub.package.keywords': 'printing,cups,freedesktop-sdk,bluefin'
             'io.artifacthub.package.category': 'integration-delivery'
       EOF

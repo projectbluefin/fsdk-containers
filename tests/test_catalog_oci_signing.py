@@ -94,15 +94,16 @@ fi''',
         if result.returncode:
             return False, outputs
 
-        # Model the two external actions as separate failure points, using their
+        # Model the external actions as separate failure points, using their
         # actual ordering, conditions and subject digest wiring from the workflow.
         attestations = [s for s in STEPS if s.get('uses', '').startswith('actions/attest@')]
         tag_step = next(s for s in STEPS if s.get('name') == 'Tag signed and attested indexes')
-        self.assertEqual(len(attestations), 2)
+        self.assertEqual(len(attestations), 4)
         self.assertLess(STEPS.index(resolve), STEPS.index(attestations[0]))
-        self.assertLess(STEPS.index(attestations[0]), STEPS.index(attestations[1]))
-        self.assertLess(STEPS.index(attestations[1]), STEPS.index(tag_step))
-        for number, (step, key) in enumerate(zip(attestations, ('digest', 'second_digest')), 1):
+        for i in range(3):
+            self.assertLess(STEPS.index(attestations[i]), STEPS.index(attestations[i + 1]))
+        self.assertLess(STEPS.index(attestations[-1]), STEPS.index(tag_step))
+        for number, (step, key) in enumerate(zip(attestations[:2], ('digest', 'second_digest')), 1):
             self.assertIn(f'outputs.{key}', step['if'])
             self.assertIn(f'outputs.{key}', step['with']['subject-digest'])
             if outputs.get(key):
@@ -110,6 +111,11 @@ fi''',
                     log.write(f'attest {outputs[key]}\n')
                 if fail == f'attest-{number}':
                     return False, outputs
+        for step, key in zip(attestations[2:], ('digest', 'second_digest')):
+            self.assertIn(f'outputs.{key}', step['if'])
+            self.assertIn(f'outputs.{key}', step['with']['subject-digest'])
+            self.assertEqual(step['with'].get('sbom-path'), '${{ inputs.image }}.spdx.json')
+            self.assertTrue(step['with'].get('push-to-registry'))
         env.update(REPO='ghcr.io/example/base', DIGEST=outputs.get('digest', ''),
                    TAG=outputs.get('tag', ''), SECOND_DIGEST=outputs.get('second_digest', ''),
                    SECOND_TAG=outputs.get('second_tag', ''))

@@ -120,6 +120,7 @@ class PrintingBaseRetryTest(unittest.TestCase):
                 "PATH": f"{bin_dir}:{os.environ['PATH']}",
                 "BUNDLE_REPO": "ghcr.io/example/printing-base-devel",
                 "TAGS": "x86_64-key x86_64-latest",
+                "SIGNER": "https://github.com/projectbluefin/fsdk-containers/.github/workflows/printing-base.yml@refs/heads/main",
                 "GITHUB_ENV": str(gh_env),
                 "RETRY_DELAYS": "0 0 0 0",
                 "CALLS": str(calls),

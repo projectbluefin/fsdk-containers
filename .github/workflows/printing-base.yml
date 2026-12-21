@@ -121,6 +121,7 @@ jobs:
       - name: Push and sign
         env:
           TAGS: ${{ steps.tags.outputs.tags }}
+          SIGNER: https://github.com/${{ github.repository }}/.github/workflows/printing-base.yml@${{ github.ref }}
         run: |
           set -euo pipefail
           DIGEST=""
@@ -143,7 +144,7 @@ jobs:
           scripts/retry-backoff.sh cosign sign -y "${BUNDLE_REPO}@${DIGEST}"
           for tag in ${TAGS}; do
             scripts/retry-backoff.sh cosign verify \
-              --certificate-identity-regexp '^https://github.com/projectbluefin/fsdk-containers/.github/workflows/' \
+              --certificate-identity "${SIGNER}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               "${BUNDLE_REPO}:${tag}" >/dev/null
             echo "==> verified signature on ${BUNDLE_REPO}:${tag}"

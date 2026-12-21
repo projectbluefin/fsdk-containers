@@ -42,9 +42,11 @@ The pipeline consists of three phases:
 
 1. **SBOM Generation:** Runs `just sbom <image>` locally or in CI. This runs `buildstream-sbom` inside the cached `bst2` builder container and writes `<image>.spdx.json`.
 2. **Keyless Signing:** Uses Sigstore Cosign in keyless mode (OIDC via GitHub Actions as the issuer with `id-token: write` permissions).
-3. **GitHub Provenance:** Uses `actions/attest` with the resolved multi-arch digest and `push-to-registry: true`; this is independently verifiable with `gh attestation verify`.
+3. **GitHub Provenance & In-Toto SBOM Attestation:** Uses `actions/attest` with the resolved multi-arch digest and `push-to-registry: true` for both SLSA build provenance and in-toto SPDX SBOM attestation (`sbom-path`); independently verifiable with `gh attestation verify`.
 4. **ORAS Attachment:** Binds the SPDX SBOM to the published OCI multi-arch manifest list as a referrer.
 5. **Referrer Signing:** Signs the attached SBOM OCI artifact, ensuring the entire graph (image + metadata) is cryptographically bound and verifiable.
+
+The shared `printing-runtime-layer` base layer likewise promotes OCI/FSDK labels to index annotations, attaches `actions/attest` SLSA provenance, and tags its `main` multi-arch index with FSDK version tags alongside `run-<run_id>`.
 
 Each published tag has a distinct index digest because its `ref.name`
 annotation names that tag. Sign and attach a signed SBOM and a separate
