@@ -9,6 +9,7 @@ build-depends:
 
 variables:
   strip-binaries: ""
+  # renovate: datasource=github-releases depName=hadolint/hadolint
   hadolint_version: v2.15.1
 
 sources:

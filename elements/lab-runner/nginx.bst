@@ -27,6 +27,12 @@ variables:
   strip-binaries: ""
   # renovate: datasource=github-tags depName=nginx/nginx extractVersion=^release-(?<version>.+)$
   nginx_version: 1.31.11
+  hardening-flags: ""
+  (?):
+  - arch == "x86_64":
+      hardening-flags: "-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 -fcf-protection=full"
+  - arch == "aarch64":
+      hardening-flags: "-fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 -mbranch-protection=standard"
 
 # Nocache job count: an inline %{max-jobs} would put the host's core count
 # in the cache key.
@@ -60,6 +66,8 @@ config:
       --with-pcre-jit \
       --with-threads \
       --with-compat \
+      --with-cc-opt="-O2 %{hardening-flags}" \
+      --with-ld-opt="-Wl,-z,relro,-z,now -Wl,-z,noexecstack" \
       --without-http_autoindex_module \
       --without-http_ssi_module \
       --without-http_userid_module

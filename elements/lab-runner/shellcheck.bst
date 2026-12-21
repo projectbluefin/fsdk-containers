@@ -11,6 +11,7 @@ build-depends:
 
 variables:
   strip-binaries: ""
+  # renovate: datasource=github-releases depName=koalaman/shellcheck
   shellcheck_version: v0.10.0
 
 sources:

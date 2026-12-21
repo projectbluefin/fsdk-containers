@@ -7,7 +7,6 @@ build-depends:
   # are shell scripts, so declare the interpreter explicitly.
 
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
-- freedesktop-sdk.bst:components/make.bst
 
 variables:
   strip-binaries: ""

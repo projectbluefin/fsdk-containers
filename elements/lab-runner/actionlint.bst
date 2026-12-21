@@ -11,6 +11,7 @@ build-depends:
 
 variables:
   strip-binaries: ""
+  # renovate: datasource=github-releases depName=rhysd/actionlint extractVersion=^v(?<version>.+)$
   actionlint_version: 1.7.12
 
 sources:
