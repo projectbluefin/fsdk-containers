@@ -111,7 +111,7 @@ jobs:
           fi
 
           LAYERS_JSON='{}'
-          if LAYER_DIGEST="$(skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REGISTRY}/printing-runtime-layer:latest" 2>/dev/null | jq -r '.Digest // empty')" && [[ -n "${LAYER_DIGEST}" ]]; then
+          if LAYER_DIGEST="$(skopeo inspect --no-tags --creds "${ACTOR}:${GH_TOKEN}" "docker://${REGISTRY}/printing-runtime-layer:${FSDK_VERSION}" 2>/dev/null | jq -r '.Digest // empty')" && [[ -n "${LAYER_DIGEST}" ]]; then
             LAYERS_JSON="$(jq -c --arg d "${LAYER_DIGEST}" '. + {"printing-runtime-layer": {digest: $d}}' <<< "${LAYERS_JSON}")"
           fi
           BUNDLE_TAGS='[]'
