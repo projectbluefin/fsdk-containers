@@ -44,6 +44,7 @@ config:
         comment: "fsdk-containers qemu-img image"
         config:
           Entrypoint: ['/usr/bin/qemu-img']
+          User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'qemu-img'
             'org.opencontainers.image.description': 'Distroless qemu-img image carved from freedesktop-sdk'
@@ -55,6 +56,7 @@ config:
             'io.artifacthub.package.logo-url': 'https://projectbluefin.io/logo.png'
             'io.artifacthub.package.license': 'Apache-2.0'
             'io.artifacthub.package.maintainers': '[{"name":"Project Bluefin","email":"maintainers@projectbluefin.io"}]'
+            'org.opencontainers.image.base.name': 'ghcr.io/projectbluefin/base:%{fsdk-version}'
             'io.artifacthub.package.keywords': 'distroless,freedesktop-sdk,bluefin,qemu-img'
             'io.artifacthub.package.category': 'integration-delivery'
         index-annotations:

@@ -205,6 +205,17 @@ def smoke_split(record: dict) -> tuple[list[str], list[str]]:
     return opts, cmd_args
 
 
+def user_for(record: dict) -> str:
+    """Numeric uid:gid configured for the image (defaults to 65532:65532)."""
+    return record.get("user", {}).get("value", "65532:65532")
+
+
+def allow_root_for(record: dict) -> bool:
+    """Whether the record explicitly documents a UID 0 override."""
+    uid = user_for(record).split(":", 1)[0]
+    return uid == "0"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image")
@@ -239,6 +250,8 @@ def main() -> int:
     print(f"SHELL_PROBE={shlex.quote(shell_probe)}")
     # Executable-free images (base, static) have nothing to execute, not even /usr/bin/true.
     print(f"NO_EXEC={1 if record.get('smoke') == 'no-exec' else 0}")
+    print(f"EXPECTED_USER={shlex.quote(user_for(record))}")
+    print(f"ALLOW_ROOT={1 if allow_root_for(record) else 0}")
     return 0
 
 

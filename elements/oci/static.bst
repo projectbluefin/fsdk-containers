@@ -33,7 +33,7 @@ config:
                etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
                etc/pki/ca-trust/extracted/pem/directory-hash \
                usr/share/licenses/freedesktop-sdk/tzdata \
-               root tmp var/tmp; do
+               home/nonroot root tmp var/tmp; do
         if [ ! -e "/layer/$p" ] && [ ! -L "/layer/$p" ]; then
           echo "static allowlist: /$p missing from the composed layer" >&2
           exit 1
@@ -60,6 +60,7 @@ config:
         layer: /layer
         comment: "fsdk-containers static image"
         config:
+          User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'static'
             'org.opencontainers.image.description': 'Static-binary runner: CA certificates, tzdata, os-release, passwd/group. No libc, no shell, no executables. For CGO_ENABLED=0 Go and static Rust binaries.'

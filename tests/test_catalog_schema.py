@@ -158,6 +158,22 @@ class SchemaTests(unittest.TestCase):
                 with self.assertRaises(catalog.CatalogError):
                     catalog.validate(record)
 
+    def test_user_override_accepts_numeric_uid_gid_with_reason(self):
+        record = valid_record(
+            user={"value": "0:0", "reason": "Requires root for kernel namespace setup."}
+        )
+        catalog.validate(record)
+
+    def test_user_override_rejects_named_user_or_missing_reason(self):
+        for bad in (
+            {"value": "nonroot", "reason": "Named users fail kubelet runAsNonRoot."},
+            {"value": "0:0"},
+        ):
+            with self.subTest(bad=bad):
+                record = valid_record(user=bad)
+                with self.assertRaises(catalog.CatalogError):
+                    catalog.validate(record)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -379,9 +379,11 @@ verify:
     eval "$CONTRACT_ENV"
 
     {{sudo_cmd}} podman create --name verify-base "$REF" /verify-placeholder >/dev/null
-    trap '{{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true' EXIT
+    TARBALL="$(mktemp)"
     LISTING="$(mktemp)"
-    {{sudo_cmd}} podman export verify-base | tar -tf - > "$LISTING"
+    trap 'rm -f "$TARBALL" "$LISTING"; {{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true' EXIT
+    {{sudo_cmd}} podman export verify-base > "$TARBALL"
+    tar -tf "$TARBALL" > "$LISTING"
 
     # NOTE: these loops use here-strings, not `... | while read`. A piped while
     # loop runs in a subshell, so an `exit 1` inside it exits only the subshell.
@@ -493,6 +495,43 @@ verify:
         fi
     fi
 
+    # Non-root contract (#120): numeric uid:gid in Config.User, matching
+    # /etc/passwd and /etc/group entries, and /home/nonroot directory.
+    ACTUAL_USER="$({{sudo_cmd}} podman image inspect "$REF" | jq -r '.[0].Config.User // empty')"
+    if [ "$ACTUAL_USER" != "$EXPECTED_USER" ]; then
+        echo "FAIL: Config.User is '$ACTUAL_USER', expected '$EXPECTED_USER'" >&2
+        failed=1
+    elif ! [[ "$ACTUAL_USER" =~ ^[0-9]+:[0-9]+$ ]]; then
+        echo "FAIL: Config.User '$ACTUAL_USER' must be numeric uid:gid" >&2
+        failed=1
+    elif [ "${ALLOW_ROOT:-0}" -ne 1 ] && [ "${ACTUAL_USER%%:*}" -eq 0 ]; then
+        echo "FAIL: Config.User '$ACTUAL_USER' runs as UID 0 without an explicit override" >&2
+        failed=1
+    else
+        echo "OK: Config.User=$ACTUAL_USER"
+    fi
+
+    for p in etc/passwd etc/group home/nonroot/; do
+        if ! grep -qxF -- "$p" "$LISTING"; then
+            echo "FAIL: non-root contract path missing: /$p" >&2
+            failed=1
+        fi
+    done
+    if [ "$EXPECTED_USER" = "65532:65532" ]; then
+        if ! tar -xOf "$TARBALL" etc/passwd 2>/dev/null | grep -qE '^nonroot:x:65532:65532:'; then
+            echo "FAIL: /etc/passwd missing nonroot:x:65532:65532: entry" >&2
+            failed=1
+        else
+            echo "OK: /etc/passwd has nonroot 65532:65532"
+        fi
+        if ! tar -xOf "$TARBALL" etc/group 2>/dev/null | grep -qE '^nonroot:x:65532:'; then
+            echo "FAIL: /etc/group missing nonroot:x:65532: entry" >&2
+            failed=1
+        else
+            echo "OK: /etc/group has nonroot 65532"
+        fi
+    fi
+
     [ "$failed" -eq 0 ] || { echo "FAIL: $IMG failed one or more gates" >&2; exit 1; }
 
     # Smoke test: execute a binary to prove shared-library linkage is intact.
@@ -517,7 +556,7 @@ verify:
         # stdout only, matching the old recipe's smoke arms. Do NOT add 2>&1:
         # on failure the container's stderr is the only clue why, and the next
         # line prints nothing but "smoke test failed".
-        if ! {{sudo_cmd}} podman run --rm "${SMOKE_OPTS_ARR[@]}" "$REF" "${SMOKE_ARGS_ARR[@]}" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "${SMOKE_OPTS_ARR[@]}" "$REF" "${SMOKE_ARGS_ARR[@]}" >/dev/null; then
             echo "FAIL: $IMG smoke test failed" >&2; exit 1
         fi
         echo "OK: $IMG executes successfully"
@@ -529,20 +568,20 @@ verify:
     if [ "$IMG_KIND" = "shell-enabled" ]; then
         # shell_probe from the record: tools that the lab-runner contract requires.
         if [ -n "$SHELL_PROBE" ]; then
-            if ! {{sudo_cmd}} podman run --rm "$REF" -c "$SHELL_PROBE" >/dev/null; then
+            if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "$SHELL_PROBE" >/dev/null; then
                 echo "FAIL: shell_probe failed" >&2; exit 1
             fi
             echo "OK: shell_probe passed"
         fi
 
-        if ! {{sudo_cmd}} podman run --rm "$REF" -c "shellcheck --version >/dev/null && hadolint --version >/dev/null && actionlint --version >/dev/null" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "shellcheck --version >/dev/null && hadolint --version >/dev/null && actionlint --version >/dev/null" >/dev/null; then
             echo "FAIL: lab-runner linters failed to execute"; exit 1
         fi
         echo "OK: linter suite executes successfully"
 
         # Presence in the rootfs listing does not prove a working binary: a
         # missing shared library or interpreter shows up only on execution.
-        if ! {{sudo_cmd}} podman run --rm "$REF" -c "which which >/dev/null && echo x | xargs echo >/dev/null && find /usr/bin -maxdepth 0 >/dev/null && awk 'BEGIN{exit 0}' && ps --version >/dev/null && tar --version >/dev/null && diff --version >/dev/null && cmp --version >/dev/null && diff3 --version >/dev/null && patch --version >/dev/null && less --version >/dev/null && file --version >/dev/null && gzip --version >/dev/null && bwrap --version >/dev/null" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "which which >/dev/null && echo x | xargs echo >/dev/null && find /usr/bin -maxdepth 0 >/dev/null && awk 'BEGIN{exit 0}' && ps --version >/dev/null && tar --version >/dev/null && diff --version >/dev/null && cmp --version >/dev/null && diff3 --version >/dev/null && patch --version >/dev/null && less --version >/dev/null && file --version >/dev/null && gzip --version >/dev/null && bwrap --version >/dev/null" >/dev/null; then
             echo "FAIL: lab-runner standard userland failed to execute"; exit 1
         fi
         echo "OK: standard userland executes successfully"
@@ -553,7 +592,7 @@ verify:
         # code path as `skopeo inspect docker://<image>:stable` minus the
         # network, which the gate must not require. Digests are precomputed
         # over the fixed payloads, so no sha256sum is needed at verify time.
-        if ! {{sudo_cmd}} podman run --rm "$REF" -c "d=\$(mktemp -d) && cd \"\$d\" && mkdir -p blobs/sha256 && printf '%s' '{}' > blobs/sha256/44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a && printf '%s' '{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"size\":2},\"layers\":[]}' > blobs/sha256/f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268 && printf '%s' '{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268\",\"size\":246}]}' > index.json && printf '%s' '{\"imageLayoutVersion\":\"1.0.0\"}' > oci-layout && skopeo inspect \"oci:\$d\" >/dev/null && cd / && rm -rf \"\$d\"" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && cd \"\$d\" && mkdir -p blobs/sha256 && printf '%s' '{}' > blobs/sha256/44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a && printf '%s' '{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"size\":2},\"layers\":[]}' > blobs/sha256/f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268 && printf '%s' '{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268\",\"size\":246}]}' > index.json && printf '%s' '{\"imageLayoutVersion\":\"1.0.0\"}' > oci-layout && skopeo inspect \"oci:\$d\" >/dev/null && cd / && rm -rf \"\$d\"" >/dev/null; then
             echo "FAIL: lab-runner skopeo cannot inspect a local OCI layout"; exit 1
         fi
         echo "OK: skopeo OCI layout inspect works"
@@ -561,7 +600,7 @@ verify:
         # tar --version passing does not prove tar can read .tar.gz: GNU tar
         # execs gzip as a child process for the codec, so this only fails if
         # gzip is missing or broken (the exact regression from issue #87).
-        if ! {{sudo_cmd}} podman run --rm "$REF" -c "d=\$(mktemp -d) && echo hi > \"\$d/f\" && tar -czf \"\$d/f.tar.gz\" -C \"\$d\" f && tar -xzf \"\$d/f.tar.gz\" -C \"\$d\" && rm -rf \"\$d\"" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && echo hi > \"\$d/f\" && tar -czf \"\$d/f.tar.gz\" -C \"\$d\" f && tar -xzf \"\$d/f.tar.gz\" -C \"\$d\" && rm -rf \"\$d\"" >/dev/null; then
             echo "FAIL: lab-runner cannot create/extract .tar.gz — gzip missing or broken"; exit 1
         fi
         echo "OK: tar.gz round-trip works"
@@ -576,7 +615,7 @@ verify:
         # runtime (rootful podman, default cap set) denies nested userns
         # creation otherwise — the gate proves the image's bwrap works, not
         # the outer runtime's default confinement.
-        if ! {{sudo_cmd}} podman run --rm --cap-add SYS_ADMIN "$REF" -c "bwrap --ro-bind / / true" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --user 0 --passwd=false --cap-add SYS_ADMIN "$REF" -c "bwrap --ro-bind / / true" >/dev/null; then
             echo "FAIL: lab-runner bwrap cannot create a sandbox (bwrap --ro-bind / / true failed)"; exit 1
         fi
         echo "OK: bwrap sandbox works"

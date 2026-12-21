@@ -26,7 +26,7 @@ slim:
              etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
              etc/pki/ca-trust/extracted/pem/directory-hash \
              usr/share/licenses/freedesktop-sdk/tzdata \
-             root tmp var/tmp; do
+             home/nonroot root tmp var/tmp; do
       if [ ! -e "/layer/$p" ] && [ ! -L "/layer/$p" ]; then
         echo "static allowlist: /$p missing from the composed layer" >&2
         exit 1

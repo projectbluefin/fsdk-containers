@@ -38,6 +38,7 @@ config:
         layer: /layer
         comment: "fsdk-containers base image"
         config:
+          User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'base'
             'org.opencontainers.image.description': 'Distroless base image carved from freedesktop-sdk'

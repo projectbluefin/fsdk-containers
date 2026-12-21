@@ -5,7 +5,7 @@ export_description: Distroless qemu-img disk image utility built on freedesktop-
 keywords: distroless,freedesktop-sdk,bluefin,qemu-img
 entrypoint: ["/usr/bin/qemu-img"]
 smoke:
-  args: ["--version"]
+  args: ["create", "-f", "qcow2", "/tmp/smoke.qcow2", "1M"]
 stack:
   depends:
     - base/base-stack.bst

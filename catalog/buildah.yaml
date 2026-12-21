@@ -16,7 +16,7 @@ env: ["BUILDAH_ISOLATION=chroot"]
 # overlay it mounts over the build context; that native overlay then needs a
 # non-overlay /var/tmp.
 smoke:
-  args: ["--version"]
+  args: ["--root", "/tmp/storage", "--runroot", "/tmp/run", "info"]
 stack:
   depends:
     - base/base-stack.bst

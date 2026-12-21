@@ -46,6 +46,28 @@ slim-distroless-commands: |
   rm -f "$L"/usr/lib/*/libpcre2-16.so* "$L"/usr/lib/*/libpcre2-32.so* \
         "$L"/usr/lib/*/libpcre2-posix.so*
 
+  # Non-root default (#120): numeric 65532:65532 with /usr/bin/bash shell.
+  mkdir -p "$L"/etc "$L"/home/nonroot
+  chmod 0755 "$L"/home/nonroot
+  for f in passwd group; do
+    orig=""
+    [ -f "$L/etc/$f" ] && orig="$(cat "$L/etc/$f")"
+    rm -f "$L/etc/$f"
+    case "$orig" in
+      *":65532:"*) printf '%s\n' "$orig" > "$L/etc/$f" ;;
+      *)
+        if [ "$f" = "passwd" ]; then
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:65532:nonroot:/home/nonroot:/usr/bin/bash\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:65532:nonroot:/home/nonroot:/usr/bin/bash\n' > "$L/etc/$f"
+        else
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:\n' > "$L/etc/$f"
+        fi
+        ;;
+    esac
+    chmod 0644 "$L/etc/$f"
+  done
+
   # Base userland: every executable runtime-gnu/runtime-minimal and the CA
   # stack put in usr/bin (~14 MB, 184 entries; distroless/base-debian12 ships
   # none). Without a shell nothing can call them, and the CA bundle is already
@@ -91,6 +113,30 @@ slim-distroless-commands: |
   )
   rm -rf "$L"/usr/libexec/coreutils "$L"/usr/libexec/p11-kit
 
+  # Non-root default (#120): numeric 65532:65532 with matching /etc/passwd and
+  # /etc/group entries and a root-owned 0755 /home/nonroot. Unlink first so
+  # staged hardlinks from the worker pool are never mutated in place.
+  mkdir -p "$L"/etc "$L"/home/nonroot
+  chmod 0755 "$L"/home/nonroot
+  for f in passwd group; do
+    orig=""
+    [ -f "$L/etc/$f" ] && orig="$(cat "$L/etc/$f")"
+    rm -f "$L/etc/$f"
+    case "$orig" in
+      *":65532:"*) printf '%s\n' "$orig" > "$L/etc/$f" ;;
+      *)
+        if [ "$f" = "passwd" ]; then
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:65532:nonroot:/home/nonroot:/sbin/nologin\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:65532:nonroot:/home/nonroot:/sbin/nologin\n' > "$L/etc/$f"
+        else
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:\n' > "$L/etc/$f"
+        fi
+        ;;
+    esac
+    chmod 0644 "$L/etc/$f"
+  done
+
 slim-shell-enabled-commands: |
   set -eu
   L=/layer
@@ -119,3 +165,25 @@ slim-shell-enabled-commands: |
         "$L"/usr/bin/pcre2test "$L"/usr/bin/pcre2grep
   rm -f "$L"/usr/lib/*/libpcre2-16.so* "$L"/usr/lib/*/libpcre2-32.so* \
         "$L"/usr/lib/*/libpcre2-posix.so*
+
+  # Non-root default (#120): numeric 65532:65532 with /usr/bin/bash shell.
+  mkdir -p "$L"/etc "$L"/home/nonroot
+  chmod 0755 "$L"/home/nonroot
+  for f in passwd group; do
+    orig=""
+    [ -f "$L/etc/$f" ] && orig="$(cat "$L/etc/$f")"
+    rm -f "$L/etc/$f"
+    case "$orig" in
+      *":65532:"*) printf '%s\n' "$orig" > "$L/etc/$f" ;;
+      *)
+        if [ "$f" = "passwd" ]; then
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:65532:nonroot:/home/nonroot:/usr/bin/bash\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:65532:nonroot:/home/nonroot:/usr/bin/bash\n' > "$L/etc/$f"
+        else
+          [ -n "$orig" ] && printf '%s\nnonroot:x:65532:\n' "$orig" > "$L/etc/$f" \
+            || printf 'nonroot:x:65532:\n' > "$L/etc/$f"
+        fi
+        ;;
+    esac
+    chmod 0644 "$L/etc/$f"
+  done

@@ -67,10 +67,10 @@ compressed, and removing it produced real colour and rendering bugs downstream.
 `gates.forbid` gates `no-shared-objects` and `no-executable-dirs`, so any ELF
 creeping back — glibc included — fails `just verify`.)
 
-### The non-root contract (decided in #120, not yet implemented)
+### The non-root contract (#120)
 
-**Default `65532:65532`, numeric, with a matching `/etc/passwd` entry.** Both halves are
-required — see below for why the second one is not optional.
+**Default `65532:65532`, numeric, with a matching `/etc/passwd` and `/etc/group` entry.** Both halves are
+required — see below for why the second one is not optional. Catalog records that genuinely require another UID/GID may declare an explicit `user: { value: "0:0", reason: "..." }` override in `catalog/<name>.yaml`.
 
 The UID must be **numeric** in the image config, never a name. The kubelet only supports
 numeric users for `runAsNonRoot` (`kuberuntime_container.go:354` — *"Non-root verification only

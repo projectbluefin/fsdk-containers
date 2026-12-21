@@ -519,6 +519,8 @@ jobs:
           # data-only or no executables) stops at the pull/arch check.
           CONTRACT_ENV=$(python3 scripts/verify_contract.py "${IMAGE}" --env)
           eval "$CONTRACT_ENV"
+          actual_user="$(podman image inspect "${REPO}@${arch_digest}" | jq -r '.[0].Config.User // empty')"
+          test "${actual_user}" = "${EXPECTED_USER}"
           SMOKE_OPTS_ARR=()
           if [ -n "$SMOKE_OPTS" ]; then
             mapfile -t SMOKE_OPTS_ARR <<< "$SMOKE_OPTS"
@@ -528,9 +530,9 @@ jobs:
             mapfile -t SMOKE_ARGS_ARR <<< "$SMOKE_ARGS"
           fi
           if [ "${#SMOKE_OPTS_ARR[@]}" -gt 0 ] || [ "${#SMOKE_ARGS_ARR[@]}" -gt 0 ]; then
-            podman run --rm --platform "linux/${PLATFORM_ARCH}" "${SMOKE_OPTS_ARR[@]}" "${REPO}@${arch_digest}" "${SMOKE_ARGS_ARR[@]}"
+            podman run --rm --platform "linux/${PLATFORM_ARCH}" --passwd=false "${SMOKE_OPTS_ARR[@]}" "${REPO}@${arch_digest}" "${SMOKE_ARGS_ARR[@]}"
           elif [ "$NO_EXEC" != 1 ]; then
-            podman run --rm --platform "linux/${PLATFORM_ARCH}" "${REPO}@${arch_digest}" /usr/bin/true
+            podman run --rm --platform "linux/${PLATFORM_ARCH}" --passwd=false "${REPO}@${arch_digest}" /usr/bin/true
           fi
           # Shell-enabled images (lab-runner) additionally run shell_probe
           # through the image's own default entrypoint -- SMOKE_OPTS/ARGS
@@ -538,7 +540,7 @@ jobs:
           # this the default entrypoint would never be exercised at all.
           # Mirrors the Justfile's `verify` recipe exactly (see #324).
           if [ "$IMG_KIND" = "shell-enabled" ] && [ -n "$SHELL_PROBE" ]; then
-            podman run --rm --platform "linux/${PLATFORM_ARCH}" "${REPO}@${arch_digest}" -c "$SHELL_PROBE"
+            podman run --rm --platform "linux/${PLATFORM_ARCH}" --passwd=false "${REPO}@${arch_digest}" -c "$SHELL_PROBE"
           fi
 
       - name: Verify published manifest signature

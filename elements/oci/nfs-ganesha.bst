@@ -59,6 +59,7 @@ config:
         comment: "fsdk-containers nfs-ganesha image"
         config:
           Entrypoint: ['/usr/bin/ganesha.nfsd']
+          User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'nfs-ganesha'
             'org.opencontainers.image.description': 'Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-sdk'
@@ -70,6 +71,7 @@ config:
             'io.artifacthub.package.logo-url': 'https://projectbluefin.io/logo.png'
             'io.artifacthub.package.license': 'Apache-2.0'
             'io.artifacthub.package.maintainers': '[{"name":"Project Bluefin","email":"maintainers@projectbluefin.io"}]'
+            'org.opencontainers.image.base.name': 'ghcr.io/projectbluefin/base:%{fsdk-version}'
             'io.artifacthub.package.keywords': 'distroless,freedesktop-sdk,bluefin,nfs-ganesha,nfs'
             'io.artifacthub.package.category': 'integration-delivery'
         index-annotations:

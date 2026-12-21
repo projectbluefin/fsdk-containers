@@ -41,6 +41,7 @@ config:
         comment: "fsdk-containers lab-runner image"
         config:
           Entrypoint: ['/usr/bin/bash']
+          User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'lab-runner'
             'org.opencontainers.image.description': 'Shell-enabled CI utility container carved from freedesktop-sdk — bash, curl, git, jq, python3, openssh'
