@@ -397,11 +397,48 @@ class RequiredBinaryGateTests(VerifyRecipeTestCase):
             "required binary missing: hadolint",
         )
 
-    def test_binary_found_anywhere_in_the_tree_passes(self):
+    def test_binary_in_usr_bin_passes(self):
         self.assertPassed(self.run_verify(REQUIRE_BINARIES="skopeo"))
 
+    def test_binary_in_usr_sbin_passes(self):
+        self.assertPassed(
+            self.run_verify(
+                listing=CLEAN_LISTING + ["usr/sbin/losetup"],
+                REQUIRE_BINARIES="losetup",
+            )
+        )
+
+    def test_same_named_file_outside_the_bin_directories_fails(self):
+        # Issue #736: the gate reported mount, losetup and sfdisk as present
+        # for an image that shipped only same-named non-command files.
+        for path in (
+            "usr/share/bash-completion/completions/mount",
+            "usr/lib/example/usr/bin/mount",
+            "usr/bin/mount/",
+            "usr/bin/nested/mount",
+            "mount",
+        ):
+            with self.subTest(path=path):
+                self.assertFailed(
+                    self.run_verify(
+                        listing=CLEAN_LISTING + [path],
+                        REQUIRE_BINARIES="mount",
+                    ),
+                    "required binary missing: mount",
+                )
+
+    def test_binary_name_is_matched_literally(self):
+        # A regex match would let "." stand for any character.
+        self.assertFailed(
+            self.run_verify(
+                listing=CLEAN_LISTING + ["usr/bin/mkfsXext4"],
+                REQUIRE_BINARIES="mkfs.ext4",
+            ),
+            "required binary missing: mkfs.ext4",
+        )
+
     def test_binary_name_is_not_matched_as_a_suffix(self):
-        # `(^|/)name$`: a file called "notskopeo" must not satisfy "skopeo".
+        # Whole-line match: a file called "notskopeo" must not satisfy "skopeo".
         self.assertFailed(
             self.run_verify(
                 listing=["usr/share/zoneinfo/UTC", "etc/ssl/certs/ca-certificates.crt",

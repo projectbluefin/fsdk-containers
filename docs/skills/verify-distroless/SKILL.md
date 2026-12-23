@@ -165,6 +165,13 @@ removed files in one of those last two lists so `just verify` proves they are
 gone. This is a convention, not an automated check: nothing cross-checks
 `slim.extra` against the gates, and both gates are skipped when empty.
 
+`require_binaries` matches only `usr/bin/<name>` and `usr/sbin/<name>`. Its
+opposite, `forbid_binaries`, matches the basename anywhere. The asymmetry is
+deliberate: a presence gate fails open when it matches too much (it once
+reported `mount` present in an image without the `mount` command, #736), while an absence gate fails open when it matches too little. The gate
+reads names only, so it does not prove the file is executable or runs; the
+smoke test does that.
+
 Literal path and basename gates must use `grep -qxF -- "$entry"`: fixed-string
 matching does not stop grep from interpreting a leading `-` as an option.
 Without `--`, a grep error in a forbidden-path condition is mistaken for

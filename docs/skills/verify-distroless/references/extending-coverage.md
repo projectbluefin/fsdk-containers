@@ -94,7 +94,8 @@ recipe:
 
 - A path or binary that this image must contain goes in
   `gates.require_paths:` / `gates.require_binaries:` in
-  `catalog/<image>.yaml`.
+  `catalog/<image>.yaml`. `require_binaries` looks only in `usr/bin` and
+  `usr/sbin`; use `require_paths` for a file anywhere else.
 - A piece of bloat that must never reappear across every slim image goes in the
   shared `FORBIDDEN` patterns in `scripts/verify_contract.py` — that is where the
   slim-bloat gate already lives. The recipe applies those automatically, so there

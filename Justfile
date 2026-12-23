@@ -432,10 +432,12 @@ verify:
         fi
     fi
 
-    # Required-binary gates: each name must appear as a filename in the listing.
+    # Required-binary gates: each name must be an entry of usr/bin or usr/sbin.
+    # Matching the basename anywhere is not enough: some other file
+    # called `mount` is not the `mount` command (#736).
     while read -r b; do
         [ -n "$b" ] || continue
-        if ! grep -qE "(^|/)${b}$" "$LISTING"; then
+        if ! grep -qxF -e "usr/bin/$b" -e "usr/sbin/$b" "$LISTING"; then
             echo "FAIL: required binary missing: $b" >&2
             failed=1
         else
