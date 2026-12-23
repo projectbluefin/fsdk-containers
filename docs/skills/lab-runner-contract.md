@@ -40,7 +40,7 @@ Sourced from `elements/lab-runner/lab-runner-stack.bst`:
 | yq | `lab-runner/yq.bst` | — |
 | nginx | `lab-runner/nginx.bst` | — |
 | zstd | `freedesktop-sdk.bst:components/zstd.bst` | `zstd` compress/decompress round-trip |
-| util-linux (`sfdisk`, `losetup`, `lsblk`, `mount`) | `freedesktop-sdk.bst:components/util-linux.bst` | standard-userland gate (all named commands); `sfdisk` partition-table round-trip on a temp file |
+| util-linux (`sfdisk`, `losetup`, `lsblk`, `mount`) | `freedesktop-sdk.bst:components/util-linux-full.bst` | standard-userland gate (all named commands); `sfdisk` partition-table round-trip on a temp file |
 | mtools (`mcopy`, `mmd`, `mformat`) | `freedesktop-sdk.bst:components/mtools.bst` | `mformat`/`mmd`/`mcopy` round-trip on a temp FAT image |
 
 `gzip` is not optional beside `tar`: GNU tar execs the `gzip` binary for

@@ -4,9 +4,6 @@ description: Shell-enabled CI utility container carved from freedesktop-sdk — 
 export_description: Shell-enabled CI/CD utility container for Project Bluefin workflows
 keywords: freedesktop-sdk,bluefin,ci
 entrypoint: ["/usr/bin/bash"]
-# Include /usr/sbin and /sbin so util-linux tools (losetup, sfdisk) resolve in
-# rootless podman runs without overriding PATH.
-env: ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
 smoke:
   entrypoint_override: ["/usr/bin/argo"]
   args: ["version", "--short"]
@@ -45,7 +42,7 @@ stack:
     - freedesktop-sdk.bst:components/tar.bst
     - freedesktop-sdk.bst:components/which.bst
     - freedesktop-sdk.bst:components/zstd.bst
-    - freedesktop-sdk.bst:components/util-linux.bst
+    - freedesktop-sdk.bst:components/util-linux-full.bst
     - freedesktop-sdk.bst:components/mtools.bst
     - lab-runner/shellcheck.bst
     - lab-runner/hadolint.bst
