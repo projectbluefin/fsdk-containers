@@ -19,7 +19,7 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
-JUSTFILE = ROOT / "Justfile"
+JUSTFILE = ROOT / "just" / "printing.just"
 
 
 def _job(name):
