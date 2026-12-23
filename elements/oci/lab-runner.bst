@@ -43,6 +43,7 @@ config:
         comment: "fsdk-containers lab-runner image"
         config:
           Entrypoint: ['/usr/bin/bash']
+          Env: ['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']
           User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'lab-runner'
