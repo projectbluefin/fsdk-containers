@@ -11,7 +11,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT / ".github/workflows/printing-base.yml"
 WORKFLOW = WORKFLOW_PATH.read_text()
-JUSTFILE = (ROOT / "Justfile").read_text()
+# The printing recipes live in the lane module imported by the Justfile.
+JUSTFILE = (ROOT / "just/printing.just").read_text()
 HELPER = ROOT / "scripts/retry-backoff.sh"
 DIGEST = "sha256:" + "a" * 64
 
