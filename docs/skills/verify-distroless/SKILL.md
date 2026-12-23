@@ -67,6 +67,12 @@ distroless images (everything except the shell-enabled `lab-runner`):
    pattern rather than a fixed path, use `gates.forbid` (gate name -> extended
    regex that must match nothing in the tar listing; e.g. `static` forbids
    `\.so` files).
+7. **Non-root default (`#120`)** — `just verify` inspects `Config.User` (must
+   match `EXPECTED_USER`, be numeric `uid:gid`, and not UID 0 unless the
+   catalog record declares an explicit `user` override), verifies `etc/passwd`,
+   `etc/group`, and `home/nonroot/` exist (with `nonroot:x:65532:65532:` and
+   `nonroot:x:65532:` entries), and passes `--passwd=false` on every
+   `podman run` smoke probe.
 
 `lab-runner` is an explicit shell-enabled exception: it asserts that `bash` is
 present, that `argo`, `just`, `kubectl`, `shellcheck`, `hadolint`, and

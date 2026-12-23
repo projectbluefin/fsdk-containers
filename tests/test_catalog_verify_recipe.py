@@ -24,6 +24,7 @@ Only `bash`, `tar`, `grep` and `paste` are needed -- all of which the recipe
 itself already requires. `just` is not a dependency of this suite.
 """
 
+import io
 import os
 from pathlib import Path
 import re
@@ -42,12 +43,18 @@ LOCAL_TAG = "build"
 
 # A tar listing with the same shape as `podman export | tar -tf -` output for a
 # clean distroless image: relative paths, no leading slash.
+NONROOT_LISTING = [
+    "etc/passwd",
+    "etc/group",
+    "home/nonroot/",
+]
+
 CLEAN_LISTING = [
     "usr/bin/skopeo",
     "usr/lib/ld-linux-x86-64.so.2",
     "etc/ssl/certs/ca-certificates.crt",
     "usr/share/zoneinfo/UTC",
-]
+] + NONROOT_LISTING
 
 
 def extract_recipe_body(text, name):
@@ -106,6 +113,7 @@ RECIPE_BODY = extract_recipe_body(JUSTFILE.read_text(), RECIPE)
 # whatever this prints, so the fixture is the env block verbatim; the exit
 # status is separately controllable to prove the recipe does not swallow it.
 CONTRACT_STUB = """#!/usr/bin/env python3
+import io
 import os
 import sys
 
@@ -129,6 +137,9 @@ case "$verb" in
         ;;
     export)
         cat "${STUB_TAR}"
+        ;;
+    image)
+        printf '[{"Config":{"User":"%s"}}]\n' "${STUB_IMAGE_USER:-65532:65532}"
         ;;
     run)
         shift
@@ -160,6 +171,8 @@ def contract_env(**overrides):
         "SMOKE_OPTS": "",
         "SMOKE_ARGS": "",
         "SHELL_PROBE": "",
+        "EXPECTED_USER": "65532:65532",
+        "ALLOW_ROOT": "0",
     }
     values.update(overrides)
     return "".join(
@@ -205,11 +218,22 @@ class VerifyRecipeTestCase(unittest.TestCase):
     def make_tar(self, members):
         """Write a tar whose member names are exactly `members`."""
         path = self.work / "rootfs.tar"
+        file_contents = {
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\nnonroot:x:65532:65532:nonroot:/home/nonroot:/sbin/nologin\n",
+            "etc/group": b"root:x:0:\nnonroot:x:65532:\n",
+        }
         with tarfile.open(path, "w") as tf:
             for name in members:
-                info = tarfile.TarInfo(name)
-                info.size = 0
-                tf.addfile(info)
+                if name.endswith("/"):
+                    info = tarfile.TarInfo(name)
+                    info.type = tarfile.DIRTYPE
+                    info.mode = 0o755
+                    tf.addfile(info)
+                else:
+                    data = file_contents.get(name, b"")
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tf.addfile(info, io.BytesIO(data) if data else None)
         return path
 
     def run_verify(
@@ -315,8 +339,8 @@ class ForbiddenPatternGateTests(VerifyRecipeTestCase):
 class RequiredPathGateTests(VerifyRecipeTestCase):
     def test_missing_required_path_fails(self):
         self.assertFailed(
-            self.run_verify(REQUIRE_PATHS="usr/share/zoneinfo/UTC\netc/passwd"),
-            "required path missing: /etc/passwd",
+            self.run_verify(REQUIRE_PATHS="usr/share/zoneinfo/UTC\netc/os-release"),
+            "required path missing: /etc/os-release",
         )
 
     def test_required_path_matches_whole_line_only(self):
@@ -347,14 +371,14 @@ class RequireAnyPathGateTests(VerifyRecipeTestCase):
 
     def test_second_alternative_satisfies_the_gate(self):
         result = self.run_verify(
-            listing=["usr/share/zoneinfo/UTC", "etc/pki/tls/certs/ca-bundle.crt"]
+            listing=["usr/share/zoneinfo/UTC", "etc/pki/tls/certs/ca-bundle.crt"] + NONROOT_LISTING
         )
         self.assertPassed(result)
         self.assertIn("CA alternative present: /etc/pki/tls/certs/ca-bundle.crt", result.stdout)
 
     def test_no_alternative_present_fails(self):
         self.assertFailed(
-            self.run_verify(listing=["usr/share/zoneinfo/UTC"]),
+            self.run_verify(listing=["usr/share/zoneinfo/UTC"] + NONROOT_LISTING),
             "none of the required CA alternatives found",
         )
 
@@ -362,7 +386,7 @@ class RequireAnyPathGateTests(VerifyRecipeTestCase):
         # Shell-enabled records declare no CA alternatives; an empty list must
         # not be read as "zero alternatives matched".
         self.assertPassed(
-            self.run_verify(listing=["usr/share/zoneinfo/UTC"], REQUIRE_ANY_PATHS="")
+            self.run_verify(listing=["usr/share/zoneinfo/UTC"] + NONROOT_LISTING, REQUIRE_ANY_PATHS="")
         )
 
 
@@ -527,7 +551,7 @@ class SmokeTestTests(VerifyRecipeTestCase):
         self.assertPassed(result)
         self.assertEqual(
             self.run_invocations(),
-            [["--rm", "{}/skopeo:{}".format(REGISTRY, LOCAL_TAG), "--version"]],
+            [["--rm", "--passwd=false", "{}/skopeo:{}".format(REGISTRY, LOCAL_TAG), "--version"]],
         )
 
     def test_smoke_opts_precede_the_image_reference(self):
@@ -542,6 +566,7 @@ class SmokeTestTests(VerifyRecipeTestCase):
             [
                 [
                     "--rm",
+                    "--passwd=false",
                     "--entrypoint",
                     "/usr/bin/kubectl",
                     "{}/kubectl:{}".format(REGISTRY, LOCAL_TAG),
@@ -571,7 +596,12 @@ class SmokeTestTests(VerifyRecipeTestCase):
 class ShellEnabledProbeTests(VerifyRecipeTestCase):
     """Probes gated on IMG_KIND, so any future shell-enabled image inherits them."""
 
-    SHELL_LISTING = ["usr/bin/bash"] + [
+    SHELL_LISTING = [
+        "usr/bin/bash",
+        "etc/passwd",
+        "etc/group",
+        "home/nonroot/",
+    ] + [
         "usr/share/terminfo/{}/entry{}".format("abcdefgh"[i % 8], i) for i in range(1200)
     ]
 
@@ -650,6 +680,40 @@ class ShellEnabledProbeTests(VerifyRecipeTestCase):
     def test_distroless_image_runs_no_shell_probes(self):
         self.assertPassed(self.run_verify())
         self.assertEqual(self.run_invocations(), [])
+
+
+class NonRootContractGateTests(VerifyRecipeTestCase):
+    def test_wrong_config_user_fails(self):
+        old = os.environ.get("STUB_IMAGE_USER")
+        os.environ["STUB_IMAGE_USER"] = "0:0"
+        try:
+            self.assertFailed(self.run_verify(), "Config.User is '0:0', expected '65532:65532'")
+        finally:
+            if old is None:
+                os.environ.pop("STUB_IMAGE_USER", None)
+            else:
+                os.environ["STUB_IMAGE_USER"] = old
+
+    def test_missing_home_nonroot_fails(self):
+        listing = [p for p in CLEAN_LISTING if p != "home/nonroot/"]
+        self.assertFailed(
+            self.run_verify(listing=listing),
+            "non-root contract path missing: /home/nonroot/",
+        )
+
+    def test_custom_nonroot_uid_missing_passwd_entry_fails(self):
+        old = os.environ.get("STUB_IMAGE_USER")
+        os.environ["STUB_IMAGE_USER"] = "1001:1001"
+        try:
+            self.assertFailed(
+                self.run_verify(EXPECTED_USER="1001:1001"),
+                "/etc/passwd missing entry for 1001:1001",
+            )
+        finally:
+            if old is None:
+                os.environ.pop("STUB_IMAGE_USER", None)
+            else:
+                os.environ["STUB_IMAGE_USER"] = old
 
 
 if __name__ == "__main__":

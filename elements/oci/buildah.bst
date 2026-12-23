@@ -68,6 +68,7 @@ config:
         config:
           Entrypoint: ['/usr/bin/buildah']
           Env: ['BUILDAH_ISOLATION=chroot']
+          User: '0:0'
           Labels:
             'org.opencontainers.image.title': 'buildah'
             'org.opencontainers.image.description': 'Distroless Buildah container-building tool built on freedesktop-sdk'
@@ -79,6 +80,7 @@ config:
             'io.artifacthub.package.logo-url': 'https://projectbluefin.io/logo.png'
             'io.artifacthub.package.license': 'Apache-2.0'
             'io.artifacthub.package.maintainers': '[{"name":"Project Bluefin","email":"maintainers@projectbluefin.io"}]'
+            'org.opencontainers.image.base.name': 'ghcr.io/projectbluefin/base:%{fsdk-version}'
             'io.artifacthub.package.keywords': 'distroless,freedesktop-sdk,bluefin,buildah'
             'io.artifacthub.package.category': 'integration-delivery'
         index-annotations:

@@ -231,6 +231,8 @@ def render_oci(record: dict) -> str:
     if record.get("env"):
         env = ", ".join(yaml_single_quote(e) for e in record["env"])
         lines.append(f"          Env: [{env}]")
+    user = record.get("user", {}).get("value", "65532:65532")
+    lines.append(f"          User: {yaml_single_quote(user)}")
     lines.append("          Labels:")
     lines.append(f"            'org.opencontainers.image.title': '{name}'")
     lines.append(
@@ -239,6 +241,11 @@ def render_oci(record: dict) -> str:
     )
     for key, value in SHARED_LABELS:
         lines.append(f"            '{key}': '{value}'")
+    if layered:
+        lines.append(
+            "            'org.opencontainers.image.base.name': "
+            "'ghcr.io/projectbluefin/base:%{fsdk-version}'"
+        )
     keywords = record.get("keywords", "distroless,freedesktop-sdk,bluefin")
     lines.append(
         f"            'io.artifacthub.package.keywords': {yaml_single_quote(keywords)}"

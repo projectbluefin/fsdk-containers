@@ -54,6 +54,26 @@
       },
       "description": "OCI config Env entries (KEY=VALUE). OPTIONAL: emitted only when present, so records without it keep their generated element and BST cache key unchanged."
     },
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "reason"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9]+:[0-9]+$",
+          "description": "Numeric uid:gid (kubelet runAsNonRoot rejects named users)."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 20
+        }
+      },
+      "description": "OPTIONAL: override the default 65532:65532 numeric OCI User when an image genuinely requires another UID/GID."
+    },
     "smoke": {
       "description": "How to prove this image runs. A smoke-test block; the literal string \"none\" for images with no smoke test of their own, which get the post-publish /usr/bin/true probe; or \"no-exec\" for data-only or executable-free images with nothing to execute (base, static), which get no run probe. Required -- unlike entrypoint, this cannot be silently omitted, so a future record can't skip it by accident and get an untested trivial probe without saying so.",
       "oneOf": [
