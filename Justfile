@@ -582,7 +582,7 @@ verify:
 
         # Presence in the rootfs listing does not prove a working binary: a
         # missing shared library or interpreter shows up only on execution.
-        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "which which >/dev/null && echo x | xargs echo >/dev/null && find /usr/bin -maxdepth 0 >/dev/null && awk 'BEGIN{exit 0}' && ps --version >/dev/null && tar --version >/dev/null && diff --version >/dev/null && cmp --version >/dev/null && diff3 --version >/dev/null && patch --version >/dev/null && less --version >/dev/null && file --version >/dev/null && gzip --version >/dev/null && bwrap --version >/dev/null" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "which which >/dev/null && echo x | xargs echo >/dev/null && find /usr/bin -maxdepth 0 >/dev/null && awk 'BEGIN{exit 0}' && ps --version >/dev/null && tar --version >/dev/null && diff --version >/dev/null && cmp --version >/dev/null && diff3 --version >/dev/null && patch --version >/dev/null && less --version >/dev/null && file --version >/dev/null && gzip --version >/dev/null && bwrap --version >/dev/null && losetup --version >/dev/null && lsblk --version >/dev/null && mount --version >/dev/null" >/dev/null; then
             echo "FAIL: lab-runner standard userland failed to execute"; exit 1
         fi
         echo "OK: standard userland executes successfully"
@@ -605,6 +605,26 @@ verify:
             echo "FAIL: lab-runner cannot create/extract .tar.gz — gzip missing or broken"; exit 1
         fi
         echo "OK: tar.gz round-trip works"
+
+        # Round-trip a real zstd stream to prove libzstd/zstd work end to end.
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && printf 'bluefin-zstd-check\n' > \"\$d/in\" && zstd -q -f \"\$d/in\" -o \"\$d/in.zst\" && zstd -q -d -f \"\$d/in.zst\" -o \"\$d/out\" && cmp -s \"\$d/in\" \"\$d/out\" && rm -rf \"\$d\"" >/dev/null; then
+            echo "FAIL: lab-runner zstd round-trip failed"; exit 1
+        fi
+        echo "OK: zstd round-trip works"
+
+        # Write and read back a GPT partition table on a temp image with sfdisk
+        # (no loop device or root required).
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && truncate -s 16M \"\$d/disk.img\" && printf 'label: gpt\nsize=4M, type=linux\n' | sfdisk \"\$d/disk.img\" >/dev/null && sfdisk --dump \"\$d/disk.img\" | grep -q '^label: gpt' && rm -rf \"\$d\"" >/dev/null; then
+            echo "FAIL: lab-runner sfdisk GPT round-trip failed"; exit 1
+        fi
+        echo "OK: sfdisk GPT round-trip works"
+
+        # Format, populate, and read back a temp FAT image using mtools (proves
+        # unprivileged EFI/ESP staging works without loop mounts).
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && truncate -s 4M \"\$d/esp.img\" && mformat -i \"\$d/esp.img\" :: && mmd -i \"\$d/esp.img\" ::/EFI && printf 'ok\n' > \"\$d/in\" && mcopy -i \"\$d/esp.img\" \"\$d/in\" ::/EFI/check.txt && mcopy -i \"\$d/esp.img\" ::/EFI/check.txt \"\$d/out\" && cmp -s \"\$d/in\" \"\$d/out\" && rm -rf \"\$d\"" >/dev/null; then
+            echo "FAIL: lab-runner mtools FAT round-trip failed"; exit 1
+        fi
+        echo "OK: mtools FAT round-trip works"
 
         # projectbluefin/review sandboxes agent commands with
         # `bwrap --ro-bind / / true` (read-only root, private /tmp) inside a

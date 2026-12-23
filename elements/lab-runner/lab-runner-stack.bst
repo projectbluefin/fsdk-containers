@@ -36,6 +36,9 @@ depends:
   - freedesktop-sdk.bst:components/procps.bst
   - freedesktop-sdk.bst:components/tar.bst
   - freedesktop-sdk.bst:components/which.bst
+  - freedesktop-sdk.bst:components/zstd.bst
+  - freedesktop-sdk.bst:components/util-linux.bst
+  - freedesktop-sdk.bst:components/mtools.bst
   - lab-runner/shellcheck.bst
   - lab-runner/hadolint.bst
   - lab-runner/actionlint.bst
