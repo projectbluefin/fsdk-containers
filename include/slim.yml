@@ -126,12 +126,13 @@ slim-shell-enabled-commands: |
   # Separated DWARF: same `debug` split-domain leak as the distroless recipe.
   # Safe to remove in the shell-enabled image too.
   rm -rf "$L"/usr/lib/debug
+  # Keep common character sets; IBM850.so is needed by mtools for FAT CP850 filename conversion.
   for g in "$L"/usr/lib/*/gconv; do
     [ -d "$g" ] || continue
     for f in "$g"/*; do
       [ -f "$f" ] || continue
       case "${f##*/}" in
-        gconv-modules*|UTF*|UNICODE*|ISO8859-1.so|ISO8859-15.so|CP1252.so|ANSI_X3.110.so) : ;;
+        gconv-modules*|UTF*|UNICODE*|ISO8859-1.so|ISO8859-15.so|CP1252.so|ANSI_X3.110.so|IBM850.so) : ;;
         *) rm -f "$f" ;;
       esac
     done
