@@ -17,10 +17,10 @@ sources:
   (?):
   - arch == "x86_64":
       url: "https://github.com/casey/just/releases/download/%{just_version}/just-%{just_version}-x86_64-unknown-linux-musl.tar.gz"
-      ref: 409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+      ref: c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131
   - arch == "aarch64":
       url: "https://github.com/casey/just/releases/download/%{just_version}/just-%{just_version}-aarch64-unknown-linux-musl.tar.gz"
-      ref: 23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
+      ref: 0f87f3faa0b6de4316e75e599543d9011476299702015191ad085870466125ca
   filename: just.tar.gz
 
 config:
