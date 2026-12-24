@@ -196,7 +196,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Basenames that must appear somewhere in the rootfs listing."
+          "description": "Command names (e.g. 'bash') that must exist as usr/bin/<name> or usr/sbin/<name> in the rootfs listing, matched as a fixed string. A same-named file in any other directory does not count; use require_paths for a file that lives elsewhere."
         },
         "forbid": {
           "type": "object",
