@@ -27,5 +27,5 @@ config:
   install-commands:
   - |
     mkdir -p "%{install-root}/usr/bin"
-    tar -xzf oras.tar.gz -C "%{install-root}/usr/bin" oras
+    tar -xzf oras.tar.gz --no-same-owner -C "%{install-root}/usr/bin" oras
     chmod 755 "%{install-root}/usr/bin/oras"
