@@ -104,6 +104,37 @@
             "shell_probe": {
               "type": "string",
               "description": "Extra shell one-liner, permitted only when kind is shell-enabled."
+            },
+            "daemon": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "args",
+                "tcp_port"
+              ],
+              "properties": {
+                "args": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Arguments appended to the entrypoint to start the daemon in the foreground."
+                },
+                "tcp_port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "TCP port the daemon must listen on inside the container to prove startup succeeded."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 120,
+                  "description": "OPTIONAL: seconds to wait for tcp_port to enter LISTEN while the container stays running (default 15)."
+                }
+              },
+              "description": "OPTIONAL: foreground daemon startup probe. Starts the image as its configured user (with --passwd=false), waits until tcp_port is listening inside the container network namespace while the container remains running, and removes the container."
             }
           }
         }

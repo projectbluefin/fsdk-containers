@@ -72,7 +72,20 @@ distroless images (everything except the shell-enabled `lab-runner`):
    catalog record declares an explicit `user` override), verifies `etc/passwd`,
    `etc/group`, and `home/nonroot/` exist (with `nonroot:x:65532:65532:` and
    `nonroot:x:65532:` entries), and passes `--passwd=false` on every
-   `podman run` smoke probe.
+   `podman run` smoke probe. Documented `0:0` overrides: `buildah` (needs
+   subuid ranges / newuidmap for rootless) and `nfs-ganesha` (FSAL VFS needs
+   `CAP_DAC_READ_SEARCH` for `open_by_handle_at(2)` plus credential-switching
+   caps, which OCI/Kubernetes runtimes do not make effective for non-root UIDs
+   without file or ambient capabilities).
+8. **Foreground daemon readiness probe (`smoke.daemon`)** — for server images
+   where a one-shot flag like `-v` does not exercise startup (config parsing,
+   state directories, `/etc/netconfig`, or socket binding), a catalog record may
+   declare `smoke.daemon: { args, tcp_port, timeout_seconds }`. `just verify`
+   starts the image detached with `--passwd=false` as its configured user,
+   checks `/proc/<pid>/net/tcp` and `/proc/<pid>/net/tcp6` for state `0A`
+   (`TCP_LISTEN`) on `tcp_port` (avoiding host port collisions and
+   userland-proxy false positives), confirms the process stays up briefly after
+   binding, and cleans up the container on exit.
 
 `lab-runner` is an explicit shell-enabled exception: it asserts that `bash` is
 present, that `argo`, `just`, `kubectl`, `shellcheck`, `hadolint`, and

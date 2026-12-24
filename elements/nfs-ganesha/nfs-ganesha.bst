@@ -136,6 +136,15 @@ config:
       "%{install-root}/var/lib/nfs/ganesha" "%{install-root}/etc/ganesha"
   - ln -sf /proc/mounts "%{install-root}/etc/mtab"
   - |
+    cat > "%{install-root}/etc/netconfig" <<'EOF'
+    udp        tpi_clts      v     inet     udp     -       -
+    tcp        tpi_cots_ord  v     inet     tcp     -       -
+    udp6       tpi_clts      v     inet6    udp     -       -
+    tcp6       tpi_cots_ord  v     inet6    tcp     -       -
+    rawip      tpi_raw       -     inet      -      -       -
+    local      tpi_cots_ord  -     loopback  -      -       -
+    EOF
+  - |
     cat > "%{install-root}/etc/ganesha/ganesha.conf" <<'EOF'
     # Secure-by-default starting point: denies export access until overridden
     # by mounting your own /etc/ganesha/ganesha.conf.
@@ -144,6 +153,9 @@ config:
         Enable_NLM = false;
         Enable_RQUOTA = false;
         NFS_Port = 2049;
+        # PR_SET_IO_FLUSHER requires CAP_SYS_RESOURCE, which default container
+        # runtimes do not grant; log a warning instead of aborting startup.
+        Allow_Set_Io_Flusher_Fail = true;
     }
     NFSv4 {
         Allow_Numeric_Owners = true;

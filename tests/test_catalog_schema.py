@@ -174,6 +174,34 @@ class SchemaTests(unittest.TestCase):
                 with self.assertRaises(catalog.CatalogError):
                     catalog.validate(record)
 
+    def test_smoke_daemon_accepts_valid_block(self):
+        record = valid_record(
+            smoke={
+                "args": ["-v"],
+                "daemon": {
+                    "args": ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"],
+                    "tcp_port": 2049,
+                    "timeout_seconds": 15,
+                },
+            }
+        )
+        catalog.validate(record)
+
+    def test_smoke_daemon_rejects_missing_fields_or_invalid_port(self):
+        for bad in (
+            {"args": ["-F"]},
+            {"tcp_port": 2049},
+            {"args": [], "tcp_port": 2049},
+            {"args": ["-F"], "tcp_port": 0},
+            {"args": ["-F"], "tcp_port": 70000},
+            {"args": ["-F"], "tcp_port": 2049, "timeout_seconds": 0},
+            {"args": ["-F"], "tcp_port": 2049, "extra": True},
+        ):
+            with self.subTest(bad=bad):
+                record = valid_record(smoke={"args": ["-v"], "daemon": bad})
+                with self.assertRaises(catalog.CatalogError):
+                    catalog.validate(record)
+
 
 if __name__ == "__main__":
     unittest.main()

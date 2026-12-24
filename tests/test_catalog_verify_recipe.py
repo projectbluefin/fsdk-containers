@@ -121,7 +121,7 @@ sys.stdout.write(open(os.environ["STUB_CONTRACT_ENV"]).read())
 sys.exit(int(os.environ.get("STUB_CONTRACT_EXIT", "0")))
 """
 
-# A stand-in for podman. Only the four verbs the recipe uses are implemented;
+# A stand-in for podman. Only the verbs the recipe uses are implemented;
 # anything else is a hard error so a new podman call in the recipe cannot pass
 # silently. Every `run` invocation is appended to $STUB_RUN_LOG one argument
 # per line with a record separator, which is how the argv-integrity assertions
@@ -141,12 +141,30 @@ case "$verb" in
     image)
         printf '[{"Config":{"User":"%s"}}]\n' "${STUB_IMAGE_USER:-65532:65532}"
         ;;
+    inspect)
+        running="${STUB_DAEMON_RUNNING:-true}"
+        if [ -n "${STUB_DAEMON_RUNNING_SEQ:-}" ] && [ -f "${STUB_DAEMON_RUNNING_SEQ}" ]; then
+            line="$(head -n1 "${STUB_DAEMON_RUNNING_SEQ}")"
+            if [ -n "$line" ]; then
+                running="$line"
+                tail -n +2 "${STUB_DAEMON_RUNNING_SEQ}" > "${STUB_DAEMON_RUNNING_SEQ}.tmp" \
+                    && mv "${STUB_DAEMON_RUNNING_SEQ}.tmp" "${STUB_DAEMON_RUNNING_SEQ}"
+            fi
+        fi
+        printf '[{"State":{"Running":%s,"Pid":%s}}]\n' "$running" "${STUB_DAEMON_PID:-4242}"
+        ;;
+    logs)
+        printf '%s\n' "${STUB_DAEMON_LOGS:-stub daemon log output}"
+        ;;
     run)
         shift
         {
             for arg in "$@"; do printf '%s\n' "$arg"; done
             printf -- '--\n'
         } >> "${STUB_RUN_LOG}"
+        if [ "${1:-}" = "-d" ]; then
+            exit "${STUB_DAEMON_RUN_EXIT:-0}"
+        fi
         exit "${STUB_RUN_EXIT:-0}"
         ;;
     *)
@@ -173,6 +191,9 @@ def contract_env(**overrides):
         "SHELL_PROBE": "",
         "EXPECTED_USER": "65532:65532",
         "ALLOW_ROOT": "0",
+        "DAEMON_ARGS": "",
+        "DAEMON_TCP_PORT": "",
+        "DAEMON_TIMEOUT": "0",
     }
     values.update(overrides)
     return "".join(
@@ -242,6 +263,7 @@ class VerifyRecipeTestCase(unittest.TestCase):
         run_exit="0",
         contract_exit="0",
         image="base",
+        extra_env=None,
         **contract_overrides
     ):
         self.env_file.write_text(contract_env(**contract_overrides))
@@ -259,6 +281,8 @@ class VerifyRecipeTestCase(unittest.TestCase):
                 "STUB_RUN_EXIT": str(run_exit),
             }
         )
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             ["bash", str(self.script)],
             cwd=self.work,
@@ -751,6 +775,139 @@ class NonRootContractGateTests(VerifyRecipeTestCase):
                 os.environ.pop("STUB_IMAGE_USER", None)
             else:
                 os.environ["STUB_IMAGE_USER"] = old
+
+
+class DaemonProbeTests(VerifyRecipeTestCase):
+    """Foreground daemon readiness probe (issue #741)."""
+
+    TCP_HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+    TCP6_HEADER = "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+    def _make_proc(self, pid="4242", tcp_lines="", tcp6_lines=""):
+        proc_root = self.work / "proc"
+        net_dir = proc_root / pid / "net"
+        net_dir.mkdir(parents=True, exist_ok=True)
+        if tcp_lines is not None:
+            (net_dir / "tcp").write_text(self.TCP_HEADER + tcp_lines)
+        if tcp6_lines is not None:
+            (net_dir / "tcp6").write_text(self.TCP6_HEADER + tcp6_lines)
+        return proc_root
+
+    def _daemon_env(self, proc_root, **overrides):
+        env = {
+            "VERIFY_PROC_ROOT": str(proc_root),
+            "VERIFY_DAEMON_POLL_SECS": "0.05",
+            "VERIFY_DAEMON_SETTLE_SECS": "0",
+            "STUB_DAEMON_PID": "4242",
+        }
+        env.update(overrides)
+        return env
+
+    def test_ipv4_listening_daemon_passes(self):
+        # 2049 == 0x0801, state 0A == TCP_LISTEN
+        proc_root = self._make_proc(
+            tcp_lines="   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345\n"
+        )
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(proc_root),
+            DAEMON_ARGS="-F\n-L\nSTDERR\n-f\n/etc/ganesha/ganesha.conf",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertPassed(result)
+        self.assertIn("OK: nfs-ganesha daemon listens on TCP 2049", result.stdout)
+        calls = self.run_invocations()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("-d", calls[0])
+        self.assertIn("--passwd=false", calls[0])
+        self.assertEqual(
+            calls[0][-5:],
+            ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"],
+        )
+
+    def test_ipv6_only_listening_daemon_passes_even_without_tcp_match(self):
+        proc_root = self._make_proc(
+            tcp_lines="",
+            tcp6_lines="   0: 00000000000000000000000000000000:0801 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345\n",
+        )
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(proc_root),
+            DAEMON_ARGS="-F",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertPassed(result)
+
+    def test_exited_daemon_fails_and_dumps_logs(self):
+        proc_root = self._make_proc()
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(
+                proc_root,
+                STUB_DAEMON_RUNNING="false",
+                STUB_DAEMON_LOGS="FATAL: open(/var/run/ganesha/ganesha.pid) Permission denied",
+            ),
+            DAEMON_ARGS="-F",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertFailed(result, "daemon exited before listening on TCP 2049")
+        self.assertIn("Permission denied", result.stderr)
+
+    def test_non_listen_state_does_not_satisfy_probe_and_times_out(self):
+        # State 01 is ESTABLISHED, not 0A (LISTEN); must time out and fail.
+        proc_root = self._make_proc(
+            tcp_lines="   0: 0100007F:0801 0100007F:9999 01 00000000:00000000 00:00000000 00000000     0        0 12345\n"
+        )
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(
+                proc_root,
+                STUB_DAEMON_LOGS="waiting on something",
+            ),
+            DAEMON_ARGS="-F",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="1",
+        )
+        self.assertFailed(result, "did not listen on TCP 2049 within 1s")
+        self.assertIn("waiting on something", result.stderr)
+
+    def test_daemon_exiting_after_bind_fails_settle_check(self):
+        proc_root = self._make_proc(
+            tcp_lines="   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345\n"
+        )
+        seq = self.work / "running.seq"
+        seq.write_text("true\nfalse\n")
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(
+                proc_root,
+                STUB_DAEMON_RUNNING_SEQ=str(seq),
+                STUB_DAEMON_LOGS="crashed after bind",
+            ),
+            DAEMON_ARGS="-F",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertFailed(result, "exited right after binding TCP 2049")
+        self.assertIn("crashed after bind", result.stderr)
+
+    def test_daemon_args_preserve_spaces_and_globs(self):
+        (self.work / "should-not-glob.conf").touch()
+        proc_root = self._make_proc(
+            tcp_lines="   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345\n"
+        )
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(proc_root),
+            DAEMON_ARGS="--cfg\nwith space\n*.conf",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertPassed(result)
+        self.assertEqual(self.run_invocations()[0][-3:], ["--cfg", "with space", "*.conf"])
 
 
 if __name__ == "__main__":

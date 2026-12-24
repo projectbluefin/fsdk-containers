@@ -270,5 +270,42 @@ class SmokeArgBoundaryTests(unittest.TestCase):
         self.assertEqual(args, [])
 
 
+class DaemonSmokeContractTests(unittest.TestCase):
+    def test_records_without_daemon_block_return_empty(self):
+        record = catalog.load_record(ROOT / "catalog" / "python.yaml")
+        self.assertEqual(vc.daemon_smoke_for(record), ([], None, 0))
+
+    def test_nfs_ganesha_declares_foreground_daemon_probe_and_root_override(self):
+        record = catalog.load_record(ROOT / "catalog" / "nfs-ganesha.yaml")
+        self.assertEqual(vc.user_for(record), "0:0")
+        self.assertTrue(vc.allow_root_for(record))
+        args, port, timeout = vc.daemon_smoke_for(record)
+        self.assertEqual(args, ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"])
+        self.assertEqual(port, 2049)
+        self.assertEqual(timeout, 15)
+        self.assertIn("etc/netconfig", vc.require_paths_for(record))
+
+    def test_env_emits_daemon_variables(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["vc", "nfs-ganesha", "--env"]), \
+                contextlib.redirect_stdout(out):
+            vc.main()
+        lines = out.getvalue().splitlines()
+        self.assertIn("DAEMON_TCP_PORT=2049", lines)
+        self.assertIn("DAEMON_TIMEOUT=15", lines)
+        self.assertIn("EXPECTED_USER=0:0", lines)
+        self.assertIn("ALLOW_ROOT=1", lines)
+
+    def test_env_emits_empty_daemon_variables_when_absent(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["vc", "base", "--env"]), \
+                contextlib.redirect_stdout(out):
+            vc.main()
+        lines = out.getvalue().splitlines()
+        self.assertIn("DAEMON_ARGS=''", lines)
+        self.assertIn("DAEMON_TCP_PORT=''", lines)
+        self.assertIn("DAEMON_TIMEOUT=0", lines)
+
+
 if __name__ == "__main__":
     unittest.main()
