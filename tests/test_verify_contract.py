@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import yaml
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -283,7 +284,24 @@ class DaemonSmokeContractTests(unittest.TestCase):
         self.assertEqual(args, ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"])
         self.assertEqual(port, 2049)
         self.assertEqual(timeout, 15)
-        self.assertIn("etc/netconfig", vc.require_paths_for(record))
+        paths = vc.require_paths_for(record)
+        self.assertIn("etc/netconfig", paths)
+        self.assertIn("exports/", paths)
+        self.assertIn("run/ganesha/", paths)
+        self.assertIn("var/lib/nfs/ganesha/", paths)
+
+    def test_nfs_ganesha_install_commands_do_not_fold_shell_continuations(self):
+        """Regression: plain YAML multiline strings fold `\\` + newline into
+        `\\ ` (an escaped space), which silently skipped creating
+        `/var/lib/nfs/ganesha` in `elements/nfs-ganesha/nfs-ganesha.bst`."""
+        element = yaml.safe_load((ROOT / "elements/nfs-ganesha/nfs-ganesha.bst").read_text())
+        for section in ("configure-commands", "build-commands", "install-commands"):
+            for cmd in element["config"].get(section, []):
+                self.assertNotIn(
+                    "\\ ",
+                    cmd,
+                    f"{section} command contains a YAML-folded backslash continuation: {cmd!r}",
+                )
 
     def test_env_emits_daemon_variables(self):
         out = io.StringIO()

@@ -26,6 +26,9 @@ gates:
     - etc/mtab
     - etc/netconfig
     - etc/ganesha/ganesha.conf
+    - exports/
+    - run/ganesha/
+    - var/lib/nfs/ganesha/
   forbid_binaries:
     - bits
     - blkid
