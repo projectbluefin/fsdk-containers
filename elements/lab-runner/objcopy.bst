@@ -1,5 +1,5 @@
 kind: manual
-description: Stage objcopy from FSDK binutils without pulling the full devel split-domain.
+description: Stage objcopy and its binutils runtime libraries without pulling the full devel split-domain.
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
@@ -16,3 +16,8 @@ config:
   install-commands:
   - |
     install -Dm755 /usr/bin/objcopy "%{install-root}/usr/bin/objcopy"
+    install -d "%{install-root}%{libdir}"
+    for lib in "%{libdir}"/libbfd-*.so "%{libdir}"/libopcodes-*.so "%{libdir}"/libsframe.so.* "%{libdir}"/libctf.so.*; do
+      [ -e "${lib}" ] || continue
+      cp -a "${lib}" "%{install-root}%{libdir}/"
+    done
