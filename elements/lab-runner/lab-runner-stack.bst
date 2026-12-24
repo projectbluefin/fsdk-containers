@@ -40,7 +40,7 @@ depends:
   - freedesktop-sdk.bst:components/util-linux-full.bst
   - freedesktop-sdk.bst:components/mtools.bst
   - freedesktop-sdk.bst:components/gnupg.bst
-  - freedesktop-sdk.bst:components/binutils.bst
+  - lab-runner/objcopy.bst
   - freedesktop-sdk.bst:components/dosfstools.bst
   - freedesktop-sdk.bst:components/e2fsprogs.bst
   - freedesktop-sdk.bst:components/ovmf-maybe.bst
