@@ -17,6 +17,11 @@ compose:
         lab-runner is the documented shell-enabled exception, so the fish and
         zsh data directories in the shells domain are harmless and excluding
         them buys nothing. Declared rather than silently divergent.
+    - domain: vm-only
+      reason: >-
+        FSDK e2fsprogs places mkfs.ext4 and related filesystem tools in the
+        vm-only split-domain; lab-runner needs them for Bluefin Server disk
+        image verification.
 slim:
   # Drops perl, which rides in only as git's dependency. See include/slim-git.yml.
   includes: [slim-git.yml, slim-python.yml]
@@ -44,6 +49,13 @@ stack:
     - freedesktop-sdk.bst:components/zstd.bst
     - freedesktop-sdk.bst:components/util-linux-full.bst
     - freedesktop-sdk.bst:components/mtools.bst
+    - freedesktop-sdk.bst:components/gnupg.bst
+    - lab-runner/objcopy.bst
+    - freedesktop-sdk.bst:components/dosfstools.bst
+    - freedesktop-sdk.bst:components/e2fsprogs.bst
+    - freedesktop-sdk.bst:components/ovmf-maybe.bst
+    - lab-runner/oras.bst
+    - lab-runner/qemu.bst
     - lab-runner/shellcheck.bst
     - lab-runner/hadolint.bst
     - lab-runner/actionlint.bst
@@ -85,6 +97,13 @@ gates:
     - mcopy
     - mmd
     - mformat
+    - oras
+    - gpg
+    - gpgv
+    - objcopy
+    - mkfs.vfat
+    - mkfs.ext4
+    - qemu-img
   require_paths:
     - usr/share/terminfo/x/xterm-256color
     - usr/share/terminfo/t/tmux-256color

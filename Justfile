@@ -643,6 +643,23 @@ verify:
         fi
         echo "OK: bwrap sandbox works"
 
+        # ORAS, gnupg, binutils, mkfs.vfat, headless QEMU, and FSDK OVMF probes
+        # for self-hosted Bluefin Server KVM/Secure Boot verification.
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "oras version >/dev/null && gpgv --version >/dev/null && objcopy --version >/dev/null" >/dev/null; then
+            echo "FAIL: lab-runner oras/gpgv/objcopy check failed"; exit 1
+        fi
+        echo "OK: oras, gpgv, objcopy execute"
+
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && truncate -s 4M \"\$d/fat.img\" && mkfs.vfat \"\$d/fat.img\" >/dev/null && rm -rf \"\$d\"" >/dev/null; then
+            echo "FAIL: lab-runner mkfs.vfat round-trip failed"; exit 1
+        fi
+        echo "OK: mkfs.vfat works"
+
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "case \$(uname -m) in x86_64) qemu-system-x86_64 --version >/dev/null && test -s /usr/share/ovmf/OVMF_CODE.fd && test -s /usr/share/ovmf/OVMF_VARS.fd ;; aarch64) qemu-system-aarch64 --version >/dev/null && test -s /usr/share/ovmf/QEMU_EFI.fd && test -s /usr/share/ovmf/QEMU_VARS.fd ;; *) exit 1 ;; esac" >/dev/null; then
+            echo "FAIL: lab-runner headless QEMU or OVMF firmware check failed"; exit 1
+        fi
+        echo "OK: headless QEMU and OVMF firmware present"
+
         echo "OK: lab-runner tools execute successfully"
     fi
 

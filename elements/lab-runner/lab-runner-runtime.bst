@@ -16,5 +16,5 @@ config:
     - locale
     - static-blocklist
     - tests
-    - vm-only
     # NOT excluded -- shells: lab-runner is the documented shell-enabled exception, so the fish and zsh data directories in the shells domain are harmless and excluding them buys nothing. Declared rather than silently divergent.
+    # NOT excluded -- vm-only: FSDK e2fsprogs places mkfs.ext4 and related filesystem tools in the vm-only split-domain; lab-runner needs them for Bluefin Server disk image verification.
