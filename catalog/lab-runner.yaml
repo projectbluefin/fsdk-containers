@@ -44,6 +44,13 @@ stack:
     - freedesktop-sdk.bst:components/zstd.bst
     - freedesktop-sdk.bst:components/util-linux-full.bst
     - freedesktop-sdk.bst:components/mtools.bst
+    - freedesktop-sdk.bst:components/gnupg.bst
+    - freedesktop-sdk.bst:components/binutils.bst
+    - freedesktop-sdk.bst:components/dosfstools.bst
+    - freedesktop-sdk.bst:components/e2fsprogs.bst
+    - freedesktop-sdk.bst:components/ovmf-maybe.bst
+    - lab-runner/oras.bst
+    - lab-runner/qemu.bst
     - lab-runner/shellcheck.bst
     - lab-runner/hadolint.bst
     - lab-runner/actionlint.bst
@@ -85,6 +92,13 @@ gates:
     - mcopy
     - mmd
     - mformat
+    - oras
+    - gpg
+    - gpgv
+    - objcopy
+    - mkfs.vfat
+    - mkfs.ext4
+    - qemu-img
   require_paths:
     - usr/share/terminfo/x/xterm-256color
     - usr/share/terminfo/t/tmux-256color

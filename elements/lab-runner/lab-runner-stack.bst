@@ -39,6 +39,13 @@ depends:
   - freedesktop-sdk.bst:components/zstd.bst
   - freedesktop-sdk.bst:components/util-linux-full.bst
   - freedesktop-sdk.bst:components/mtools.bst
+  - freedesktop-sdk.bst:components/gnupg.bst
+  - freedesktop-sdk.bst:components/binutils.bst
+  - freedesktop-sdk.bst:components/dosfstools.bst
+  - freedesktop-sdk.bst:components/e2fsprogs.bst
+  - freedesktop-sdk.bst:components/ovmf-maybe.bst
+  - lab-runner/oras.bst
+  - lab-runner/qemu.bst
   - lab-runner/shellcheck.bst
   - lab-runner/hadolint.bst
   - lab-runner/actionlint.bst
