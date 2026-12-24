@@ -12,7 +12,7 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-releases depName=koalaman/shellcheck
-  shellcheck_version: v0.10.0
+  shellcheck_version: v0.12.0
 
 sources:
   - kind: remote
