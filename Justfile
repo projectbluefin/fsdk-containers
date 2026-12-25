@@ -372,7 +372,7 @@ verify:
     # Derive gates and smoke-test args from the catalog record.
     # IMG_KIND, FORBID_NAMES, FORBID_PATTERNS, REQUIRE_PATHS,
     # REQUIRE_BINARIES, FORBID_PATHS, FORBID_BINARIES, SMOKE_OPTS,
-    # SMOKE_ARGS, SHELL_PROBE are all set here.
+    # SMOKE_ARGS, SHELL_PROBE, STARTUP_LOG are all set here.
     # Capture first: `eval "$(cmd)"` swallows cmd's exit status (it would
     # evaluate the empty string and continue); assignment preserves it.
     CONTRACT_ENV=$(python3 scripts/verify_contract.py "$IMG" --env)
@@ -381,7 +381,7 @@ verify:
     {{sudo_cmd}} podman create --name verify-base "$REF" /verify-placeholder >/dev/null
     TARBALL="$(mktemp)"
     LISTING="$(mktemp)"
-    trap 'rm -f "$TARBALL" "$LISTING"; {{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true' EXIT
+    trap 'rm -f "$TARBALL" "$LISTING"; {{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true; {{sudo_cmd}} podman rm -f verify-startup >/dev/null 2>&1 || true' EXIT
     {{sudo_cmd}} podman export verify-base > "$TARBALL"
     tar -tf "$TARBALL" > "$LISTING"
 
@@ -563,6 +563,36 @@ verify:
             echo "FAIL: $IMG smoke test failed" >&2; exit 1
         fi
         echo "OK: $IMG executes successfully"
+    fi
+
+    # Startup probe: the smoke test above only runs a command that exits by
+    # itself, so a server that cannot start still passes it (#747). Start the
+    # image with its default command and user, and wait for its ready message.
+    if [ -n "$STARTUP_LOG" ]; then
+        echo "==> startup probe (waiting for '$STARTUP_LOG')"
+        {{sudo_cmd}} podman run -d --name verify-startup --passwd=false "$REF" >/dev/null
+        started=0
+        reason="did not log '$STARTUP_LOG' within 30 seconds"
+        for _ in $(seq 30); do
+            # Read the state after the logs: a server that logs its ready
+            # message and then dies must not pass.
+            STARTUP_OUTPUT="$({{sudo_cmd}} podman logs verify-startup 2>&1 || true)"
+            RUNNING="$({{sudo_cmd}} podman container inspect verify-startup | jq -r '.[0].State.Running')"
+            if [ "$RUNNING" != "true" ]; then
+                reason="exited during startup"
+                break
+            fi
+            if grep -qF -- "$STARTUP_LOG" <<< "$STARTUP_OUTPUT"; then
+                started=1
+                break
+            fi
+            sleep 1
+        done
+        if [ "$started" -ne 1 ]; then
+            {{sudo_cmd}} podman logs verify-startup >&2 || true
+            echo "FAIL: $IMG $reason" >&2; exit 1
+        fi
+        echo "OK: $IMG starts and stays running"
     fi
 
     # Shell-enabled images run additional execution probes inside the shell.

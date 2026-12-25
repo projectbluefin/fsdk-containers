@@ -1,7 +1,7 @@
 ---
 name: bst-packaging
 version: "1.0"
-last_updated: 2026-12-20
+last_updated: 2026-12-25
 id: bst-packaging
 one_line_purpose: Build an upstream Go, Rust, or C/CMake tool from source when FSDK ships no component for it.
 entry_point: docs/skills/bst-packaging.md
@@ -155,6 +155,13 @@ When packaging an upstream C/C++ project with `kind: manual` and `cmake` + `ninj
   then prune any transitive CLI binaries (from `util-linux`, `libcap`, `openssl`, etc.)
   via `slim.extra` and assert their absence in `gates.forbid_binaries` in
   `catalog/<name>.yaml`.
+- **Write multi-line commands as block scalars (`- |`)**: in a plain scalar, YAML folds a
+  trailing `\` and its newline into `\ `, an escaped space. The next quoted path then
+  starts with a space, so `mkdir`/`rm` act on the wrong path and still succeed. This is how
+  `/var/lib/nfs/ganesha` went missing from `nfs-ganesha` (#747).
+- **Set directory modes in `slim.extra`, not in the element**: BuildStream artifacts do not
+  keep modes, and the sandbox cannot `chown` to 65532. A directory the non-root user must
+  write to needs `chmod 1777 /layer/<dir>` in `catalog/<name>.yaml`.
 
 ## Pre-built binaries — the fallback, not the default
 

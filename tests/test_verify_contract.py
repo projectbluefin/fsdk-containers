@@ -261,6 +261,18 @@ class SmokeArgBoundaryTests(unittest.TestCase):
         self.assertEqual(opts, ["--entrypoint", "/opt/my tool/run"])
         self.assertEqual(args, ["serve", "--title", "a b"])
 
+    def test_startup_log_is_emitted_and_defaults_to_empty(self):
+        record = self._record(["-v"])
+        self.assertIn("STARTUP_LOG=''\n", self._env_output(record))
+        record["smoke"]["startup_log"] = "SERVER READY"
+        self.assertIn("STARTUP_LOG='SERVER READY'\n", self._env_output(record))
+
+    def test_nfs_ganesha_is_started_for_real(self):
+        # Issue #747: `-v` alone passed for an image that could not start.
+        record = catalog.load_record(ROOT / "catalog" / "nfs-ganesha.yaml")
+        self.assertEqual(record["smoke"]["startup_log"], "NFS SERVER INITIALIZED")
+        self.assertIn("-F", record["entrypoint"])
+
     def test_no_smoke_block_yields_empty_arrays(self):
         record = self._record(["--version"])
         del record["smoke"]

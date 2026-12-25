@@ -46,6 +46,17 @@ extend coverage:
    `compose`, so every non-`none`/`no-exec` image carries one (and the python probe
    deliberately goes past `--version` to exercise stdlib — see the comment in
    `catalog/python.yaml`).
+   **A server needs `startup_log` as well.** `args` must be a command that exits by
+   itself, and `-v`/`--version` proves linkage only: `nfs-ganesha` passed it while the
+   server could not start (#747). Set the message the server logs once it is ready:
+   ```yaml
+   smoke:
+     args: ["-v"]
+     startup_log: "NFS SERVER INITIALIZED"
+   ```
+   `just verify` then starts the image detached with its default command and user, and
+   fails if the container exits or the message does not appear within 30 seconds. The
+   `publish-smoke` job uses only `args`.
 3. **Record the image size.** Measure uncompressed Podman size on both
    architectures and include it in the PR so future growth can be reviewed.
 4. **SBOM registration is automatic.** `just sbom <name>`/`just sboms` resolve the

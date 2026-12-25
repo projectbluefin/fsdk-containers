@@ -80,6 +80,20 @@ class SchemaTests(unittest.TestCase):
         record = valid_record(kind="shell-enabled", smoke={"args": [], "shell_probe": "true"})
         self.assertEqual(catalog.validate(record)["kind"], "shell-enabled")
 
+    def test_entrypoint_is_an_absolute_path_plus_optional_arguments(self):
+        entrypoint = ["/usr/bin/server", "-F"]
+        record = catalog.validate(valid_record(entrypoint=entrypoint))
+        self.assertEqual(record["entrypoint"], entrypoint)
+        with self.assertRaises(catalog.CatalogError):
+            catalog.validate(valid_record(entrypoint=["server", "-F"]))
+
+    def test_an_empty_startup_log_is_rejected(self):
+        """An empty string would match any log and turn the probe off."""
+        catalog.validate(valid_record(smoke={"args": [], "startup_log": "READY"}))
+        for bad in ("", "two\nlines"):
+            with self.subTest(startup_log=bad), self.assertRaises(catalog.CatalogError):
+                catalog.validate(valid_record(smoke={"args": [], "startup_log": bad}))
+
     def test_a_record_may_omit_entrypoint(self):
         """base and static have none today; the schema must not force one."""
         record = valid_record()

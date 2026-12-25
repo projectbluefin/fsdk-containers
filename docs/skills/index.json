@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20",
+  "generated_at": "2026-12-25",
   "schema_version": "1.0",
   "skills": [
     {
@@ -111,7 +111,7 @@
       ],
       "description": "Build an upstream Go, Rust, or C/CMake project from source in a BuildStream element when FSDK has no component for it \u2014 Go (go_module), Rust (cargo2), C/CMake (manual), and the pre-built-binary fallback.",
       "version": "1.0",
-      "last_updated": "2026-12-20",
+      "last_updated": "2026-12-25",
       "doc_type": "procedure"
     },
     {
@@ -413,8 +413,8 @@
         "gates"
       ],
       "description": "Run and understand the distroless + slim verification gates. Use when validating an image before merge, debugging a failed gate, or adding a new gate.",
-      "version": "1.2",
-      "last_updated": "2026-10-09",
+      "version": "1.3",
+      "last_updated": "2026-12-25",
       "doc_type": "procedure"
     }
   ]

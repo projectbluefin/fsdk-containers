@@ -1,7 +1,7 @@
 ---
 name: verify-distroless
-version: "1.2"
-last_updated: "2026-10-09"
+version: "1.3"
+last_updated: "2026-12-25"
 id: verify-distroless
 one_line_purpose: Run and extend the per-image verify contract that gates every merge.
 entry_point: docs/skills/verify-distroless/SKILL.md
@@ -73,6 +73,9 @@ distroless images (everything except the shell-enabled `lab-runner`):
    `etc/group`, and `home/nonroot/` exist (with `nonroot:x:65532:65532:` and
    `nonroot:x:65532:` entries), and passes `--passwd=false` on every
    `podman run` smoke probe.
+8. **Server startup (`#747`).** When the record sets `smoke.startup_log`, starts the
+   image with its default command and user and waits up to 30 seconds for that message.
+   Fails early, with the container's log, if the container exits.
 
 `lab-runner` is an explicit shell-enabled exception: it asserts that `bash` is
 present, that `argo`, `just`, `kubectl`, `shellcheck`, `hadolint`, and

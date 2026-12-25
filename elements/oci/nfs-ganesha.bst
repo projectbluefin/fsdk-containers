@@ -39,6 +39,7 @@ config:
         /layer/usr/bin/{sqlite3,swaplabel,taskset,uclampset,ul,uname26,unshare,unzstd} \
         /layer/usr/bin/{utmpdump,uuidd,uuidgen,uuidparse,waitpid,wdctl,whereis,x86_64} \
         /layer/usr/bin/{zramctl,zstd,zstdcat,zstdgrep,zstdless,zstdmt}
+      chmod 1777 /layer/run/ganesha /layer/var/lib/nfs/ganesha
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do
@@ -58,7 +59,7 @@ config:
         layer: /layer
         comment: "fsdk-containers nfs-ganesha image"
         config:
-          Entrypoint: ['/usr/bin/ganesha.nfsd']
+          Entrypoint: ['/usr/bin/ganesha.nfsd', '-F', '-L', 'STDERR']
           User: '65532:65532'
           Labels:
             'org.opencontainers.image.title': 'nfs-ganesha'

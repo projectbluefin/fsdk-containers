@@ -3,12 +3,16 @@ kind: distroless
 description: Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-sdk
 export_description: Distroless NFS-Ganesha userspace NFSv4 file server built on freedesktop-sdk
 keywords: distroless,freedesktop-sdk,bluefin,nfs-ganesha,nfs
-entrypoint: ["/usr/bin/ganesha.nfsd"]
+# -F: stay in the foreground; the default forks and the first process returns,
+# which ends the container. -L STDERR: the default log target is syslog.
+entrypoint: ["/usr/bin/ganesha.nfsd", "-F", "-L", "STDERR"]
 # ganesha.nfsd has no dry-run config-validation flag (-T prints built-in
 # defaults without reading ganesha.conf, and -x only applies during full
-# daemon startup), so -v is used for the one-shot smoke check.
+# daemon startup), so -v is used for the one-shot smoke check. It only proves
+# linkage; startup_log makes `just verify` start the server for real.
 smoke:
   args: ["-v"]
+  startup_log: "NFS SERVER INITIALIZED"
 stack:
   depends:
     - base/base-stack.bst
@@ -19,6 +23,9 @@ gates:
     - usr/bin/ganesha.nfsd
     - etc/mtab
     - etc/ganesha/ganesha.conf
+    - etc/netconfig
+    - run/ganesha/
+    - var/lib/nfs/ganesha/
   forbid_binaries:
     - bits
     - blkid
@@ -127,6 +134,9 @@ gates:
 slim:
   # Runtime closure of util-linux (libblkid/libuuid), libcap, openssl, sqlite,
   # file, and zstd ships ~95 CLI utilities that ganesha.nfsd never execs.
+  # The chmod gives uid 65532 its PID file and client recovery directories. It
+  # must happen here: BuildStream artifacts do not keep modes, and the sandbox
+  # cannot chown to 65532.
   extra: |
     rm -rf /layer/usr/share/misc/magic.mgc /layer/usr/share/bash-completion
     rm -f /layer/usr/bin/{bits,blkid,blkpr,blockdev,cal,capsh,chcpu,chmem,choom,chrt} \
@@ -142,3 +152,4 @@ slim:
       /layer/usr/bin/{sqlite3,swaplabel,taskset,uclampset,ul,uname26,unshare,unzstd} \
       /layer/usr/bin/{utmpdump,uuidd,uuidgen,uuidparse,waitpid,wdctl,whereis,x86_64} \
       /layer/usr/bin/{zramctl,zstd,zstdcat,zstdgrep,zstdless,zstdmt}
+    chmod 1777 /layer/run/ganesha /layer/var/lib/nfs/ganesha

@@ -248,6 +248,10 @@ def main() -> int:
     smoke = record.get("smoke")
     shell_probe = smoke.get("shell_probe", "") if isinstance(smoke, dict) else ""
     print(f"SHELL_PROBE={shlex.quote(shell_probe)}")
+    # Fixed string a long-running server logs once ready; empty for every image
+    # whose smoke command exits by itself.
+    startup_log = smoke.get("startup_log", "") if isinstance(smoke, dict) else ""
+    print(f"STARTUP_LOG={shlex.quote(startup_log)}")
     # Executable-free images (base, static) have nothing to execute, not even /usr/bin/true.
     print(f"NO_EXEC={1 if record.get('smoke') == 'no-exec' else 0}")
     print(f"EXPECTED_USER={shlex.quote(user_for(record))}")

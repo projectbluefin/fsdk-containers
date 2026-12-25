@@ -121,7 +121,7 @@ sys.stdout.write(open(os.environ["STUB_CONTRACT_ENV"]).read())
 sys.exit(int(os.environ.get("STUB_CONTRACT_EXIT", "0")))
 """
 
-# A stand-in for podman. Only the four verbs the recipe uses are implemented;
+# A stand-in for podman. Only the verbs the recipe uses are implemented;
 # anything else is a hard error so a new podman call in the recipe cannot pass
 # silently. Every `run` invocation is appended to $STUB_RUN_LOG one argument
 # per line with a record separator, which is how the argv-integrity assertions
@@ -134,6 +134,13 @@ case "$verb" in
         printf 'stub-container-id\n'
         ;;
     rm)
+        printf '%s\n' "${@: -1}" >> "${STUB_RM_LOG}"
+        ;;
+    logs)
+        printf '%s\n' "${STUB_LOGS:-}" >&2
+        ;;
+    container)
+        printf '[{"State":{"Running":%s}}]\n' "${STUB_RUNNING:-true}"
         ;;
     export)
         cat "${STUB_TAR}"
@@ -171,6 +178,7 @@ def contract_env(**overrides):
         "SMOKE_OPTS": "",
         "SMOKE_ARGS": "",
         "SHELL_PROBE": "",
+        "STARTUP_LOG": "",
         "EXPECTED_USER": "65532:65532",
         "ALLOW_ROOT": "0",
     }
@@ -201,6 +209,10 @@ class VerifyRecipeTestCase(unittest.TestCase):
         podman = bindir / "podman"
         podman.write_text(PODMAN_STUB)
         podman.chmod(0o755)
+        # The startup probe polls once a second; do not wait for real.
+        sleep = bindir / "sleep"
+        sleep.write_text('#!/usr/bin/env bash\necho "$1" >> "${STUB_SLEEP_LOG}"\n')
+        sleep.chmod(0o755)
         self.bindir = bindir
 
         # The recipe invokes `python3 scripts/verify_contract.py` relative to the
@@ -214,6 +226,9 @@ class VerifyRecipeTestCase(unittest.TestCase):
         self.env_file = self.work / "contract.env"
         self.run_log = self.work / "run.log"
         self.run_log.touch()
+        self.rm_log = self.work / "rm.log"
+        self.sleep_log = self.work / "sleep.log"
+        self.sleep_log.touch()
 
     def make_tar(self, members):
         """Write a tar whose member names are exactly `members`."""
@@ -242,6 +257,8 @@ class VerifyRecipeTestCase(unittest.TestCase):
         run_exit="0",
         contract_exit="0",
         image="base",
+        logs="",
+        running="true",
         **contract_overrides
     ):
         self.env_file.write_text(contract_env(**contract_overrides))
@@ -257,6 +274,10 @@ class VerifyRecipeTestCase(unittest.TestCase):
                 "STUB_TAR": str(tar_path),
                 "STUB_RUN_LOG": str(self.run_log),
                 "STUB_RUN_EXIT": str(run_exit),
+                "STUB_RM_LOG": str(self.rm_log),
+                "STUB_SLEEP_LOG": str(self.sleep_log),
+                "STUB_LOGS": logs,
+                "STUB_RUNNING": running,
             }
         )
         return subprocess.run(
@@ -628,6 +649,62 @@ class SmokeTestTests(VerifyRecipeTestCase):
         self.assertFailed(
             self.run_verify(SMOKE_ARGS="--version", run_exit="1"), "smoke test failed"
         )
+
+
+class StartupProbeTests(VerifyRecipeTestCase):
+    """Issue #747: nfs-ganesha passed `-v` but could not start as a server."""
+
+    READY = "NFS SERVER INITIALIZED"
+
+    def test_no_startup_log_starts_nothing(self):
+        self.assertPassed(self.run_verify())
+        self.assertEqual(self.run_invocations(), [])
+
+    def test_ready_server_passes_with_default_command_and_user(self):
+        result = self.run_verify(
+            image="nfs-ganesha", STARTUP_LOG=self.READY, logs="x :" + self.READY
+        )
+        self.assertPassed(result)
+        self.assertEqual(
+            self.run_invocations(),
+            [
+                [
+                    "-d",
+                    "--name",
+                    "verify-startup",
+                    "--passwd=false",
+                    "{}/nfs-ganesha:{}".format(REGISTRY, LOCAL_TAG),
+                ]
+            ],
+        )
+
+    def test_early_exit_fails_without_waiting_and_shows_the_log(self):
+        result = self.run_verify(
+            STARTUP_LOG=self.READY, logs="FATAL: no netconfig", running="false"
+        )
+        self.assertFailed(result, "exited during startup")
+        self.assertIn("FATAL: no netconfig", result.stderr)
+        self.assertEqual(self.sleep_log.read_text(), "")
+
+    def test_exit_after_the_ready_message_fails(self):
+        self.assertFailed(
+            self.run_verify(STARTUP_LOG=self.READY, logs=self.READY, running="false"),
+            "exited during startup",
+        )
+
+    def test_server_that_never_gets_ready_times_out(self):
+        result = self.run_verify(STARTUP_LOG=self.READY, logs="still starting")
+        self.assertFailed(result, "within 30 seconds")
+        self.assertEqual(self.sleep_log.read_text().split(), ["1"] * 30)
+
+    def test_container_is_removed_on_success_and_failure(self):
+        for running in ("true", "false"):
+            with self.subTest(running=running):
+                self.rm_log.write_text("")
+                self.run_verify(
+                    STARTUP_LOG=self.READY, logs=self.READY, running=running
+                )
+                self.assertIn("verify-startup", self.rm_log.read_text().split())
 
 
 class ShellEnabledProbeTests(VerifyRecipeTestCase):
