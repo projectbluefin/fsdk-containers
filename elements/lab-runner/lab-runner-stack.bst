@@ -15,6 +15,14 @@ description: "Shell-enabled CI utility container carved from freedesktop-sdk \u2
 # Python shims for exactly find and cmp because of that gap — declaring and
 # gating all five commands (find, xargs, cmp, diff, diff3) plus the canonical
 # tmux-256color terminfo record closes it without adding a new component.
+#
+# OVMF firmware gap: freedesktop-sdk.bst:components/ovmf-maybe.bst builds a
+# single EDK2 variant with SECURE_BOOT_ENABLE (and SMM_REQUIRE on x86_64),
+# installing /usr/share/ovmf/OVMF_CODE.fd and OVMF_VARS.fd (x86_64) or
+# QEMU_EFI.fd and QEMU_VARS.fd (aarch64). It does not ship an insecure
+# non-Secure-Boot firmware (OVMF_CODE_INSECURE.fd) or pre-enrolled foreign-key
+# variables (OVMF_VARS_FOREIGN.fd). Those variants remain an upstream FSDK gap
+# and are intentionally not filled with Fedora RPMs.
 
 depends:
   - base/base-stack.bst
@@ -43,9 +51,12 @@ depends:
   - lab-runner/objcopy.bst
   - freedesktop-sdk.bst:components/dosfstools.bst
   - freedesktop-sdk.bst:components/e2fsprogs.bst
+  - freedesktop-sdk.bst:components/xfsprogs.bst
   - freedesktop-sdk.bst:components/ovmf-maybe.bst
+  - lab-runner/helm.bst
   - lab-runner/oras.bst
   - lab-runner/qemu.bst
+  - lab-runner/swtpm.bst
   - lab-runner/shellcheck.bst
   - lab-runner/hadolint.bst
   - lab-runner/actionlint.bst
