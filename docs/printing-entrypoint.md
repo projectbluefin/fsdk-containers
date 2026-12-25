@@ -77,7 +77,8 @@ source paths support host tests; production consumers use the packaged defaults.
 ## Supervision
 
 Call `printer_app_supervise RUN_DIR COMMAND [ARG...]` last, never in a shell
-conditional that disables `errexit`. It owns TERM/INT/EXIT traps, waits for
+conditional that disables `errexit`. It owns TERM/INT/EXIT traps, removes the
+D-Bus socket and Avahi PID file a killed container left behind, waits for
 D-Bus and Avahi readiness, then starts the app. The first child exit stops and
 reaps all children in reverse order; zero becomes 1, other statuses are preserved,
 and TERM/INT exit 143. Readiness failure exits 1 and cleans up. RUN_DIR is normally

@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -190,6 +191,8 @@ root = pathlib.Path(os.environ['RUN'])
 if name == 'dbus-daemon' and os.environ.get('NO_READY') != name:
     sock = socket.socket(socket.AF_UNIX)
     sock.bind(str(root / 'dbus/system_bus_socket'))
+if name == 'avahi-daemon' and (root / 'avahi-daemon/pid').exists():
+    raise SystemExit(255)  # Avahi: "Daemon already running on PID"
 if name == 'avahi-daemon' and os.environ.get('NO_READY') != name:
     (root / 'avahi-daemon/pid').write_text(str(os.getpid()))
 if os.environ.get('FAIL_SERVICE') == name:
@@ -201,9 +204,19 @@ while True:
         cases = [(name, status, None) for name in ("dbus-daemon", "avahi-daemon", "app") for status in (0, 7)]
         cases += [(None, 143, sig) for sig in (signal.SIGTERM, signal.SIGINT)]
         cases += [(name, 1, None) for name in ("no-dbus", "no-avahi")]
-        for name, expected, sig in cases:
-            with self.subTest(service=name, status=expected, signal=sig), tempfile.TemporaryDirectory() as tmp:
+        cases = [(*case, False) for case in cases]
+        # Restart after a kill: the app must still be the one that ends the run.
+        cases += [("app", 7, None, True)]
+        for name, expected, sig, leftovers in cases:
+            with self.subTest(service=name, status=expected, signal=sig, leftovers=leftovers), \
+                    tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
+                if leftovers:
+                    (root / "dbus").mkdir()
+                    (root / "avahi-daemon").mkdir()
+                    with socket.socket(socket.AF_UNIX) as stale:
+                        stale.bind(str(root / "dbus/system_bus_socket"))
+                    (root / "avahi-daemon/pid").write_text(str(os.getpid()))
                 (root / "bin").mkdir()
                 for command in ("dbus-daemon", "avahi-daemon", "app"):
                     path = root / "bin" / command
