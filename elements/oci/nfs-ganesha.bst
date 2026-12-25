@@ -58,7 +58,7 @@ config:
         layer: /layer
         comment: "fsdk-containers nfs-ganesha image"
         config:
-          Entrypoint: ['/usr/bin/ganesha.nfsd']
+          Entrypoint: ['/usr/bin/ganesha.nfsd', '-F', '-L', 'STDERR']
           User: '0:0'
           Labels:
             'org.opencontainers.image.title': 'nfs-ganesha'

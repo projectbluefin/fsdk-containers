@@ -278,10 +278,14 @@ class DaemonSmokeContractTests(unittest.TestCase):
 
     def test_nfs_ganesha_declares_foreground_daemon_probe_and_root_override(self):
         record = catalog.load_record(ROOT / "catalog" / "nfs-ganesha.yaml")
+        self.assertEqual(
+            record["entrypoint"],
+            ["/usr/bin/ganesha.nfsd", "-F", "-L", "STDERR"],
+        )
         self.assertEqual(vc.user_for(record), "0:0")
         self.assertTrue(vc.allow_root_for(record))
         args, port, timeout = vc.daemon_smoke_for(record)
-        self.assertEqual(args, ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"])
+        self.assertEqual(args, [])
         self.assertEqual(port, 2049)
         self.assertEqual(timeout, 15)
         paths = vc.require_paths_for(record)
@@ -289,6 +293,15 @@ class DaemonSmokeContractTests(unittest.TestCase):
         self.assertIn("exports/", paths)
         self.assertIn("run/ganesha/", paths)
         self.assertIn("var/lib/nfs/ganesha/", paths)
+
+    def test_daemon_smoke_for_preserves_explicit_args(self):
+        record = {
+            "smoke": {
+                "args": ["-v"],
+                "daemon": {"args": ["--foreground"], "tcp_port": 8080},
+            }
+        }
+        self.assertEqual(vc.daemon_smoke_for(record), (["--foreground"], 8080, 15))
 
     def test_nfs_ganesha_install_commands_do_not_fold_shell_continuations(self):
         """Regression: plain YAML multiline strings fold `\\` + newline into
@@ -309,6 +322,7 @@ class DaemonSmokeContractTests(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             vc.main()
         lines = out.getvalue().splitlines()
+        self.assertIn("DAEMON_ARGS=''", lines)
         self.assertIn("DAEMON_TCP_PORT=2049", lines)
         self.assertIn("DAEMON_TIMEOUT=15", lines)
         self.assertIn("EXPECTED_USER=0:0", lines)

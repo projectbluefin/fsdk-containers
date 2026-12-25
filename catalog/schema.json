@@ -39,11 +39,17 @@
     "entrypoint": {
       "type": "array",
       "minItems": 1,
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^/"
+        }
+      ],
       "items": {
         "type": "string",
-        "pattern": "^/"
+        "minLength": 1
       },
-      "description": "Absolute paths. Element 0 must exist and execute in the built image. OPTIONAL: omit it for images that genuinely have no entrypoint today (base, static). Generation must not invent one -- adding an Entrypoint to an image that lacks one is a behaviour change, which this plan forbids."
+      "description": "Element 0 must be an absolute path that exists and executes in the built image; subsequent elements are default flags or arguments passed to it. OPTIONAL: omit it for images that genuinely have no entrypoint today (base, static). Generation must not invent one -- adding an Entrypoint to an image that lacks one is a behaviour change, which this plan forbids."
     },
     "env": {
       "type": "array",
@@ -109,17 +115,15 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "args",
                 "tcp_port"
               ],
               "properties": {
                 "args": {
                   "type": "array",
-                  "minItems": 1,
                   "items": {
                     "type": "string"
                   },
-                  "description": "Arguments appended to the entrypoint to start the daemon in the foreground."
+                  "description": "OPTIONAL: extra arguments appended to the entrypoint when starting the daemon probe. Omit or leave empty so the probe exercises the image's default command as users run it."
                 },
                 "tcp_port": {
                   "type": "integer",

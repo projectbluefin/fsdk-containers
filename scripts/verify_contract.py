@@ -226,7 +226,7 @@ def daemon_smoke_for(record: dict) -> tuple[list[str], int | None, int]:
         return [], None, 0
     daemon = smoke["daemon"]
     return (
-        list(daemon["args"]),
+        list(daemon.get("args", [])),
         int(daemon["tcp_port"]),
         int(daemon.get("timeout_seconds", 15)),
     )

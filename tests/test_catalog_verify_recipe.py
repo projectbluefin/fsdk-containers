@@ -803,6 +803,27 @@ class DaemonProbeTests(VerifyRecipeTestCase):
         env.update(overrides)
         return env
 
+    def test_default_entrypoint_daemon_passes_with_empty_args(self):
+        # Issue #747: with empty DAEMON_ARGS, podman run must start the image
+        # with its default entrypoint and pass no extra command arguments.
+        proc_root = self._make_proc(
+            tcp_lines="   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345\n"
+        )
+        result = self.run_verify(
+            image="nfs-ganesha",
+            extra_env=self._daemon_env(proc_root),
+            DAEMON_ARGS="",
+            DAEMON_TCP_PORT="2049",
+            DAEMON_TIMEOUT="2",
+        )
+        self.assertPassed(result)
+        self.assertIn("OK: nfs-ganesha daemon listens on TCP 2049", result.stdout)
+        calls = self.run_invocations()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("-d", calls[0])
+        self.assertIn("--passwd=false", calls[0])
+        self.assertEqual(calls[0][-1], "registry.invalid/projectbluefin/nfs-ganesha:build")
+
     def test_ipv4_listening_daemon_passes(self):
         # 2049 == 0x0801, state 0A == TCP_LISTEN
         proc_root = self._make_proc(

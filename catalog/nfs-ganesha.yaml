@@ -3,16 +3,18 @@ kind: distroless
 description: Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-sdk
 export_description: Distroless NFS-Ganesha userspace NFSv4 file server built on freedesktop-sdk
 keywords: distroless,freedesktop-sdk,bluefin,nfs-ganesha,nfs
-entrypoint: ["/usr/bin/ganesha.nfsd"]
+# -F: stay in the foreground so the container does not exit immediately after
+# forking; -L STDERR: log to stderr instead of syslog (no syslogd in image).
+entrypoint: ["/usr/bin/ganesha.nfsd", "-F", "-L", "STDERR"]
 user:
   value: "0:0"
   reason: "FSAL VFS calls open_by_handle_at(2) (CAP_DAC_READ_SEARCH) and switches thread credentials (CAP_SETUID/CAP_SETGID) for NFS clients; OCI/Kubernetes capability grants do not take effect for non-root UIDs without file or ambient capabilities, and /run/ganesha and /var/lib/nfs/ganesha are root-owned."
-# -v checks dynamic linkage in one shot; smoke.daemon starts ganesha.nfsd in
-# the foreground with the baked config and proves it stays up listening on 2049.
+# -v checks dynamic linkage in one shot (ganesha.nfsd exits 0 on -v even after
+# -F -L STDERR); smoke.daemon starts the image with its default entrypoint and
+# baked config and proves it stays up listening on TCP 2049.
 smoke:
   args: ["-v"]
   daemon:
-    args: ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"]
     tcp_port: 2049
     timeout_seconds: 15
 stack:
