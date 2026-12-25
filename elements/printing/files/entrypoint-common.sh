@@ -153,6 +153,10 @@ printer_app_supervise() {
   trap printer_app_handle_signal TERM INT
   trap printer_app_stop_children EXIT
   mkdir -p -- "$run/dbus" "$run/avahi-daemon"
+  # A container that was killed still has these files when it is started again.
+  # Avahi refuses to start when any live process, itself included, has the PID
+  # in its old file, and both files satisfy the readiness checks below too soon.
+  rm -f -- "$run/dbus/system_bus_socket" "$run/avahi-daemon/pid"
   dbus-daemon --system --nofork --nopidfile &
   printer_app_children+=("$!")
   for ((attempt=0; attempt<30; attempt++)); do
