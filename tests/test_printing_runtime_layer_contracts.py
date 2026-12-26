@@ -359,8 +359,8 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                                  expect_failure=True)
         self.assertEqual(calls, [])
 
-    def test_pr_gate_lives_in_build_yml_without_publication_privileges(self):
-        """Pull-request printing builds run under build.yml's required
+    def test_pr_gate_lives_in_ci_yml_without_publication_privileges(self):
+        """Pull-request printing builds run under ci.yml's required
         `PR builds` gate, never in printing-runtime-layer.yml (#656)."""
         publisher = yaml.safe_load(
             (WORKFLOW_DIR / "printing-runtime-layer.yml").read_text()
@@ -369,8 +369,8 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
         self.assertNotIn("pull_request", publisher[True])
         self.assertNotIn("verify", publisher["jobs"])
 
-        build_wf = yaml.safe_load((WORKFLOW_DIR / "build.yml").read_text())
-        pr_job = build_wf["jobs"]["pr-build-printing"]
+        ci_wf = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
+        pr_job = ci_wf["jobs"]["pr-build-printing"]
         self.assertEqual(pr_job["permissions"], {"contents": "read"})
         self.assertEqual(
             pr_job["strategy"]["matrix"]["arch"],

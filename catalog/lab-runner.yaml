@@ -9,7 +9,13 @@ smoke:
   args: ["version", "--short"]
   shell_probe: >-
     kubectl version --client >/dev/null && curl --version && git --version &&
-    jq --version && python3 --version && skopeo --version && nginx -v
+    jq --version && python3 --version && skopeo --version && nginx -v &&
+    ! test -e /usr/bin/perl && ! test -e /usr/lib/perl5 &&
+    d=$(mktemp -d) && git -C "$d" init -q && printf 'x\n' > "$d/f" &&
+    git -C "$d" -c user.name=smoke -c user.email=smoke@localhost add f &&
+    git -C "$d" -c user.name=smoke -c user.email=smoke@localhost commit -qm one &&
+    printf 'y\n' > "$d/f" && git -C "$d" diff | grep -q '+y' &&
+    git -C "$d" log --oneline | grep -q one && rm -rf "$d"
 compose:
   exclude_omit:
     - domain: shells

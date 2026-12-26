@@ -15,7 +15,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "generate_release_notes.py"
-WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "build.yml"
 
 SPEC = importlib.util.spec_from_file_location("generate_release_notes", SCRIPT)
 assert SPEC and SPEC.loader
@@ -35,7 +35,8 @@ class ReleaseNotesTests(unittest.TestCase):
         ]
         self.assertEqual(len(publish), 1)
         self.assertRegex(
-            publish[0]["if"], r"&&\s*github\.event\.inputs\.dry_run != 'true'\s*$"
+            publish[0]["if"],
+            r"&&\s*\(github\.event_name != 'workflow_dispatch' \|\| github\.event\.inputs\.release_dry_run != 'true'\)\s*$",
         )
 
     def test_parse_fsdk_pin(self):

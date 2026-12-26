@@ -11,6 +11,23 @@ name: Printing runtime layer
 on:
   push:
     branches: [main]
+    paths:
+      - 'project.conf'
+      - 'just/printing.just'
+      - 'elements/printing/**'
+      - 'elements/oci/printing-runtime-layer.bst'
+      - 'elements/base/**'
+      - 'elements/freedesktop-sdk.bst'
+      - 'elements/gnome-build-meta.bst'
+      - 'elements/plugins/**'
+      - 'include/aliases.yml'
+      - 'include/slim-printing.yml'
+      - 'patches/**'
+      - 'scripts/bst-key.sh'
+      - 'scripts/retry-backoff.sh'
+      - '.github/workflows/printing-runtime-layer.yml'
+      - '.github/actions/apt-update/**'
+      - '.github/actions/ghcr-login/**'
   schedule:
     - cron: '41 2 * * *'
   workflow_dispatch:
@@ -93,14 +110,10 @@ jobs:
           echo "==> oci/printing-runtime-layer.bst ${ARCH} full key ${KEY}; tags: ${TAGS}"
 
       - name: Log in to ghcr
-        env:
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.docker
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
+        uses: ./.github/actions/ghcr-login
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          actor: ${{ github.actor }}
 
       - name: Build the shared printing runtime layer
         run: just build-printing-runtime-layer
@@ -177,14 +190,10 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Log in to ghcr
-        env:
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.docker
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
+        uses: ./.github/actions/ghcr-login
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          actor: ${{ github.actor }}
 
       - name: Assemble multi-arch index, sign, and verify
         id: assemble
