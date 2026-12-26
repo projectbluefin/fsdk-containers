@@ -324,7 +324,8 @@ verify:
     # Derive gates and smoke-test args from the catalog record.
     # IMG_KIND, FORBID_NAMES, FORBID_PATTERNS, REQUIRE_PATHS,
     # REQUIRE_BINARIES, FORBID_PATHS, FORBID_BINARIES, SMOKE_OPTS,
-    # SMOKE_ARGS, SHELL_PROBE are all set here.
+    # SMOKE_ARGS, SHELL_PROBE, DAEMON_ARGS, DAEMON_TCP_PORT,
+    # DAEMON_TIMEOUT are all set here.
     # Capture first: `eval "$(cmd)"` swallows cmd's exit status (it would
     # evaluate the empty string and continue); assignment preserves it.
     CONTRACT_ENV=$(python3 scripts/verify_contract.py "$IMG" --env)
@@ -333,7 +334,8 @@ verify:
     {{sudo_cmd}} podman create --name verify-base "$REF" /verify-placeholder >/dev/null
     TARBALL="$(mktemp)"
     LISTING="$(mktemp)"
-    trap 'rm -f "$TARBALL" "$LISTING"; {{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true' EXIT
+    DAEMON_NAME=""
+    trap 'rm -f "$TARBALL" "$LISTING"; {{sudo_cmd}} podman rm -f verify-base >/dev/null 2>&1 || true; if [ -n "$DAEMON_NAME" ]; then {{sudo_cmd}} podman rm -f "$DAEMON_NAME" >/dev/null 2>&1 || true; fi' EXIT
     {{sudo_cmd}} podman export verify-base > "$TARBALL"
     tar -tf "$TARBALL" > "$LISTING"
 
@@ -515,6 +517,66 @@ verify:
             echo "FAIL: $IMG smoke test failed" >&2; exit 1
         fi
         echo "OK: $IMG executes successfully"
+    fi
+
+    # Daemon startup probe: start a long-running server in the foreground as
+    # the image's own configured user (--passwd=false) and confirm it stays up
+    # and enters TCP LISTEN on DAEMON_TCP_PORT inside its own network namespace
+    # (no host port publish, avoiding port collisions and userland-proxy false
+    # positives).
+    if [ -n "${DAEMON_TCP_PORT:-}" ]; then
+        DAEMON_ARGS_ARR=()
+        if [ -n "${DAEMON_ARGS:-}" ]; then
+            mapfile -t DAEMON_ARGS_ARR <<< "$DAEMON_ARGS"
+        fi
+        DAEMON_NAME="verify-daemon-${IMG}-$$"
+        HEX_PORT="$(printf '%04X' "$DAEMON_TCP_PORT")"
+        PROC_ROOT="${VERIFY_PROC_ROOT:-/proc}"
+        DAEMON_WAIT="${DAEMON_TIMEOUT:-15}"
+        echo "==> daemon startup probe (waiting for TCP ${DAEMON_TCP_PORT})"
+        if ! {{sudo_cmd}} podman run -d --name "$DAEMON_NAME" --passwd=false "$REF" "${DAEMON_ARGS_ARR[@]}" >/dev/null; then
+            echo "FAIL: $IMG daemon failed to start" >&2
+            exit 1
+        fi
+        daemon_ready=0
+        daemon_deadline=$((SECONDS + DAEMON_WAIT))
+        while [ "$SECONDS" -le "$daemon_deadline" ]; do
+            state="$({{sudo_cmd}} podman inspect "$DAEMON_NAME" | jq -r '.[0].State | "\(.Running) \(.Pid)"')"
+            running="${state%% *}"
+            daemon_pid="${state#* }"
+            if [ "$running" != "true" ]; then
+                echo "FAIL: $IMG daemon exited before listening on TCP ${DAEMON_TCP_PORT}" >&2
+                {{sudo_cmd}} podman logs "$DAEMON_NAME" >&2 || true
+                exit 1
+            fi
+            if [ -n "$daemon_pid" ] && [ "$daemon_pid" != "0" ]; then
+                for proc_net in "${PROC_ROOT}/${daemon_pid}/net/tcp" "${PROC_ROOT}/${daemon_pid}/net/tcp6"; do
+                    if {{sudo_cmd}} awk -v p="$HEX_PORT" 'NR > 1 && $4 == "0A" && $2 ~ (":" p "$") { found = 1 } END { exit !found }' "$proc_net" 2>/dev/null; then
+                        daemon_ready=1
+                        break
+                    fi
+                done
+                if [ "$daemon_ready" -eq 1 ]; then
+                    break
+                fi
+            fi
+            sleep "${VERIFY_DAEMON_POLL_SECS:-0.5}"
+        done
+        if [ "$daemon_ready" -ne 1 ]; then
+            echo "FAIL: $IMG daemon did not listen on TCP ${DAEMON_TCP_PORT} within ${DAEMON_WAIT}s" >&2
+            {{sudo_cmd}} podman logs "$DAEMON_NAME" >&2 || true
+            exit 1
+        fi
+        sleep "${VERIFY_DAEMON_SETTLE_SECS:-1}"
+        still_running="$({{sudo_cmd}} podman inspect "$DAEMON_NAME" | jq -r '.[0].State.Running')"
+        if [ "$still_running" != "true" ]; then
+            echo "FAIL: $IMG daemon exited right after binding TCP ${DAEMON_TCP_PORT}" >&2
+            {{sudo_cmd}} podman logs "$DAEMON_NAME" >&2 || true
+            exit 1
+        fi
+        {{sudo_cmd}} podman rm -f "$DAEMON_NAME" >/dev/null 2>&1 || true
+        DAEMON_NAME=""
+        echo "OK: $IMG daemon listens on TCP ${DAEMON_TCP_PORT}"
     fi
 
     # Shell-enabled images run additional execution probes inside the shell.

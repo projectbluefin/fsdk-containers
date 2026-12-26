@@ -129,21 +129,33 @@ config:
       cp -a "%{install-root}/usr/lib64/." "%{install-root}%{libdir}/"
       rm -rf "%{install-root}/usr/lib64"
     fi
-  - rm -rf "%{install-root}/usr/include" "%{install-root}/usr/share/doc" \
+  - |
+    rm -rf "%{install-root}/usr/include" "%{install-root}/usr/share/doc" \
       "%{install-root}/usr/lib/systemd" "%{install-root}/etc/sysconfig" \
       "%{install-root}/etc/logrotate.d" "%{install-root}/etc/dbus-1"
-  - mkdir -p "%{install-root}/exports" "%{install-root}/run/ganesha" \
+  - |
+    mkdir -p "%{install-root}/exports" "%{install-root}/run/ganesha" \
       "%{install-root}/var/lib/nfs/ganesha" "%{install-root}/etc/ganesha"
   - ln -sf /proc/mounts "%{install-root}/etc/mtab"
+  - |
+    cat > "%{install-root}/etc/netconfig" <<'EOF'
+    udp        tpi_clts      v     inet     udp     -       -
+    tcp        tpi_cots_ord  v     inet     tcp     -       -
+    udp6       tpi_clts      v     inet6    udp     -       -
+    tcp6       tpi_cots_ord  v     inet6    tcp     -       -
+    rawip      tpi_raw       -     inet      -      -       -
+    local      tpi_cots_ord  -     loopback  -      -       -
+    EOF
   - |
     cat > "%{install-root}/etc/ganesha/ganesha.conf" <<'EOF'
     # Secure-by-default starting point: denies export access until overridden
     # by mounting your own /etc/ganesha/ganesha.conf.
     NFS_Core_Param {
         Protocols = 4;
-        Enable_NLM = false;
-        Enable_RQUOTA = false;
         NFS_Port = 2049;
+        # PR_SET_IO_FLUSHER requires CAP_SYS_RESOURCE, which default container
+        # runtimes do not grant; log a warning instead of aborting startup.
+        Allow_Set_Io_Flusher_Fail = true;
     }
     NFSv4 {
         Allow_Numeric_Owners = true;

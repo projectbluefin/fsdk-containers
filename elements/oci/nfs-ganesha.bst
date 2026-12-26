@@ -58,8 +58,8 @@ config:
         layer: /layer
         comment: "fsdk-containers nfs-ganesha image"
         config:
-          Entrypoint: ['/usr/bin/ganesha.nfsd']
-          User: '65532:65532'
+          Entrypoint: ['/usr/bin/ganesha.nfsd', '-F', '-L', 'STDERR']
+          User: '0:0'
           Labels:
             'org.opencontainers.image.title': 'nfs-ganesha'
             'org.opencontainers.image.description': 'Distroless NFS-Ganesha userspace NFSv4 server built on freedesktop-sdk'

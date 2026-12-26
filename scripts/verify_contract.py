@@ -216,6 +216,22 @@ def allow_root_for(record: dict) -> bool:
     return uid == "0"
 
 
+def daemon_smoke_for(record: dict) -> tuple[list[str], int | None, int]:
+    """Return (args, tcp_port, timeout_seconds) for a foreground daemon probe.
+
+    Returns ([], None, 0) when the record declares no smoke.daemon block.
+    """
+    smoke = record.get("smoke")
+    if not isinstance(smoke, dict) or "daemon" not in smoke:
+        return [], None, 0
+    daemon = smoke["daemon"]
+    return (
+        list(daemon.get("args", [])),
+        int(daemon["tcp_port"]),
+        int(daemon.get("timeout_seconds", 15)),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image")
@@ -252,6 +268,10 @@ def main() -> int:
     print(f"NO_EXEC={1 if record.get('smoke') == 'no-exec' else 0}")
     print(f"EXPECTED_USER={shlex.quote(user_for(record))}")
     print(f"ALLOW_ROOT={1 if allow_root_for(record) else 0}")
+    daemon_args, daemon_port, daemon_timeout = daemon_smoke_for(record)
+    print(f"DAEMON_ARGS={shlex.quote(chr(10).join(daemon_args))}")
+    print(f"DAEMON_TCP_PORT={shlex.quote('' if daemon_port is None else str(daemon_port))}")
+    print(f"DAEMON_TIMEOUT={daemon_timeout}")
     return 0
 
 

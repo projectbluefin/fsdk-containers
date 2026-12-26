@@ -174,6 +174,53 @@ class SchemaTests(unittest.TestCase):
                 with self.assertRaises(catalog.CatalogError):
                     catalog.validate(record)
 
+    def test_entrypoint_accepts_absolute_binary_with_default_flags(self):
+        for ep in (
+            ["/usr/bin/ganesha.nfsd"],
+            ["/usr/bin/ganesha.nfsd", "-F", "-L", "STDERR"],
+        ):
+            with self.subTest(entrypoint=ep):
+                catalog.validate(valid_record(entrypoint=ep))
+
+    def test_entrypoint_rejects_relative_binary_or_empty_flag(self):
+        for bad in (
+            [],
+            ["ganesha.nfsd"],
+            ["ganesha.nfsd", "-F"],
+            ["/usr/bin/ganesha.nfsd", ""],
+        ):
+            with self.subTest(entrypoint=bad):
+                with self.assertRaises(catalog.CatalogError):
+                    catalog.validate(valid_record(entrypoint=bad))
+
+    def test_smoke_daemon_accepts_valid_block(self):
+        for daemon in (
+            {"tcp_port": 2049},
+            {"tcp_port": 2049, "timeout_seconds": 15},
+            {"args": [], "tcp_port": 2049},
+            {
+                "args": ["-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf"],
+                "tcp_port": 2049,
+                "timeout_seconds": 15,
+            },
+        ):
+            with self.subTest(daemon=daemon):
+                record = valid_record(smoke={"args": ["-v"], "daemon": daemon})
+                catalog.validate(record)
+
+    def test_smoke_daemon_rejects_missing_fields_or_invalid_port(self):
+        for bad in (
+            {"args": ["-F"]},
+            {"tcp_port": 0},
+            {"tcp_port": 70000},
+            {"tcp_port": 2049, "timeout_seconds": 0},
+            {"tcp_port": 2049, "extra": True},
+        ):
+            with self.subTest(bad=bad):
+                record = valid_record(smoke={"args": ["-v"], "daemon": bad})
+                with self.assertRaises(catalog.CatalogError):
+                    catalog.validate(record)
+
 
 if __name__ == "__main__":
     unittest.main()
