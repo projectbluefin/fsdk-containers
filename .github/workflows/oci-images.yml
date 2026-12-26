@@ -74,7 +74,7 @@ jobs:
           echo "OCI_IMAGE_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "OCI_IMAGE_CREATED=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
       - name: Log in to ghcr
-        if: github.event_name != 'repository_dispatch'
+        if: github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -88,7 +88,7 @@ jobs:
           BUILD_IMAGE_NAME="${IMAGE}" just build
           BUILD_IMAGE_NAME="${IMAGE}" just verify
       - name: Publish architecture image
-        if: github.event_name != 'repository_dispatch'
+        if: github.event_name != 'repository_dispatch' && github.ref == 'refs/heads/main'
         env:
           IMAGE: ${{ inputs.image }}
           ARCH: ${{ matrix.arch }}
@@ -103,9 +103,10 @@ jobs:
     # This reusable workflow is invoked once per image, so this only waits for
     # the x86_64 and aarch64 legs for the matching image.
     needs: build
-    # repository_dispatch is verification-only for an unmerged FSDK bump;
-    # never publish branch content to production tags.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.build.result == 'success' && !cancelled()
+    # repository_dispatch is verification-only for an unmerged FSDK bump, and
+    # manual dispatches on non-main branches are verification-only too; never
+    # publish branch content to production tags.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.build.result == 'success' && !cancelled()
     runs-on: ubuntu-26.04
     permissions:
       contents: read
