@@ -56,6 +56,7 @@ config:
       --enable-tools \
       --enable-kvm \
       --enable-slirp \
+      --enable-tpm \
       --disable-docs \
       --disable-download \
       --disable-guest-agent \

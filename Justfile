@@ -655,10 +655,21 @@ verify:
         fi
         echo "OK: mkfs.vfat works"
 
-        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "case \$(uname -m) in x86_64) qemu-system-x86_64 --version >/dev/null && test -s /usr/share/ovmf/OVMF_CODE.fd && test -s /usr/share/ovmf/OVMF_VARS.fd ;; aarch64) qemu-system-aarch64 --version >/dev/null && test -s /usr/share/ovmf/QEMU_EFI.fd && test -s /usr/share/ovmf/QEMU_VARS.fd ;; *) exit 1 ;; esac" >/dev/null; then
-            echo "FAIL: lab-runner headless QEMU or OVMF firmware check failed"; exit 1
+        # XFS 6.x enforces a 300 MiB minimum filesystem size.
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "d=\$(mktemp -d) && truncate -s 300M \"\$d/xfs.img\" && mkfs.xfs -q \"\$d/xfs.img\" >/dev/null && rm -rf \"\$d\"" >/dev/null; then
+            echo "FAIL: lab-runner mkfs.xfs check failed"; exit 1
         fi
-        echo "OK: headless QEMU and OVMF firmware present"
+        echo "OK: mkfs.xfs works"
+
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "helm version --short >/dev/null && swtpm --version >/dev/null && swtpm_setup --version >/dev/null" >/dev/null; then
+            echo "FAIL: lab-runner helm/swtpm/swtpm_setup check failed"; exit 1
+        fi
+        echo "OK: helm, swtpm, swtpm_setup execute"
+
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "case \$(uname -m) in x86_64) qemu-system-x86_64 --version >/dev/null && qemu-system-x86_64 -tpmdev help 2>&1 | grep -q emulator && test -s /usr/share/ovmf/OVMF_CODE.fd && test -s /usr/share/ovmf/OVMF_VARS.fd ;; aarch64) qemu-system-aarch64 --version >/dev/null && qemu-system-aarch64 -tpmdev help 2>&1 | grep -q emulator && test -s /usr/share/ovmf/QEMU_EFI.fd && test -s /usr/share/ovmf/QEMU_VARS.fd ;; *) exit 1 ;; esac" >/dev/null; then
+            echo "FAIL: lab-runner headless QEMU, TPM backend, or OVMF firmware check failed"; exit 1
+        fi
+        echo "OK: headless QEMU (with TPM emulator backend) and OVMF firmware present"
 
         echo "OK: lab-runner tools execute successfully"
     fi
