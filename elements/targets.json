@@ -35,8 +35,10 @@
     "elements/freedesktop-sdk.bst",
     "elements/gnome-build-meta.bst",
     "elements/plugins/",
+    ".github/workflows/ci.yml",
     ".github/workflows/build.yml",
     ".github/workflows/oci-images.yml",
+    ".github/actions/ghcr-login/",
     "catalog/schema.json",
     "scripts/catalog.py",
     "scripts/generate_image_elements.py",
@@ -58,6 +60,7 @@
     "include/slim-printing.yml",
     "patches/",
     ".github/workflows/printing-runtime-layer.yml",
-    ".github/actions/apt-update/"
+    ".github/actions/apt-update/",
+    ".github/actions/ghcr-login/"
   ]
 }

@@ -1,0 +1,29 @@
+name: Log in to GHCR
+description: >-
+  Log in to ghcr.io with podman (and write a Docker-compatible auth file for
+  skopeo/docker buildx/oras), retrying transient registry outages via
+  scripts/retry-backoff.sh.
+
+inputs:
+  token:
+    description: Registry token (typically secrets.GITHUB_TOKEN).
+    required: true
+  actor:
+    description: Registry username (typically github.actor).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Log in to ghcr
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_ACTOR: ${{ inputs.actor }}
+      run: |
+        set -euo pipefail
+        mkdir -p ~/.docker
+        # shellcheck disable=SC2016
+        scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
+        # shellcheck disable=SC2016
+        scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'

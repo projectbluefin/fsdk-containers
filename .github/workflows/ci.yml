@@ -1,0 +1,333 @@
+name: CI
+
+# Pull-request, merge-queue, and main-branch validation gates: workflow
+# linting/security audits, image and skill catalog drift checks, Renovate
+# config validation, element graph resolution, and scoped PR builds.
+# Keeps all required check names stable while isolating PR execution from
+# publication credentials (which live only in build.yml / oci-images.yml).
+# See docs/skills/ci-tooling/SKILL.md.
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  actionlint:
+    name: Lint GitHub Actions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # reviewdog's github-pr-check reporter annotates the PR.
+      checks: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        uses: reviewdog/action-actionlint@baca625080939c679f32b67cc19d618524b0adc2 # v1.85.2
+        with:
+          reporter: github-pr-check
+          fail_on_error: true
+
+  zizmor:
+    name: Audit GitHub Actions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: zizmor
+        uses: docker://ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          args: --format=github --min-severity=medium --min-confidence=medium .
+
+  image-catalog:
+    name: Validate image catalog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install python dependencies
+        run: 'python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt'
+
+      - name: Records are valid and describe the committed elements
+        run: python3 -m unittest discover -s tests -p 'test_catalog*.py' -v
+
+      - name: Verification gates derive from the records
+        run: python3 -m unittest discover -s tests -p 'test_verify_contract*.py' -v
+
+      - name: Generated elements are current
+        run: python3 scripts/generate_image_elements.py --check
+
+      - name: Generated elements match their records semantically
+        run: python3 -m unittest discover -s tests -p 'test_generated*.py' -v
+
+      - name: Shared slim fragments remove what their gates forbid
+        run: python3 -m unittest discover -s tests -p 'test_slim*.py' -v
+
+      - name: Printing base bundle lists the cache files consumers need
+        run: python3 -m unittest discover -s tests -p 'test_printing_base_bundle*.py' -v
+
+      - name: Printing runtime publication and cleanup behavior
+        run: python3 -m unittest discover -s tests -p 'test_printing_runtime_layer*.py' -v
+
+  skill-catalog:
+    name: Validate skill catalog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install python dependencies
+        run: 'python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt'
+
+      # Exercises the generator's guard rails: missing front matter, missing
+      # required keys, an entry_point that disagrees with its own path, the
+      # pin_unchanged_generated_at logic, and validate_catalog error reporting.
+      - name: Generator guard rails hold
+        run: python3 -m unittest discover -s tests -p 'test_skill_index*.py' -v
+
+      # Validates every skill's front matter against docs/skills/index.schema.json
+      # and fails if the committed index.json/index.md are not what the front
+      # matter generates.
+      - name: Check index is current and front matter is valid
+        run: python3 scripts/generate_skill_index.py --check
+
+      - name: Enforce the 500-line hard cap on skills
+        run: |
+          set -euo pipefail
+          status=0
+          while IFS= read -r f; do
+            n=$(wc -l < "$f")
+            if [ "$n" -gt 500 ]; then
+              echo "::error file=$f::$f is $n lines, over the 500-line hard max. Split it into a per-skill directory with references/."
+              status=1
+            elif [ "$n" -gt 200 ]; then
+              echo "::warning file=$f::$f is $n lines, over the 200-line soft max. Consider splitting it."
+            fi
+          done < <(find docs/skills -name '*.md' -not -name 'index.md')
+          exit "$status"
+
+  validate-renovate:
+    name: Validate Renovate Config
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+    # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
+    # Without this, every PR fails the audit from each v1 move until Renovate's next run.
+    uses: projectbluefin/actions/.github/workflows/reusable-validate-renovate.yml@92445db63e79c0251cb9b8d299916248b2398450 # v1 # zizmor: ignore[ref-version-mismatch]
+
+  validate:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.client_payload.ref || github.ref }}
+          persist-credentials: false
+      - name: Verify pinned Python requirements
+        run: |
+          set -euo pipefail
+          for requirements in .github/requirements/*.txt; do
+            target="$(mktemp -d)"
+            python3 -m pip install --target "$target" --require-hashes --only-binary=:all: -r "$requirements"
+            rm -rf "$target"
+          done
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just
+      - name: Resolve element graph
+        run: just validate
+      - name: Validate OCI publish smoke contract
+        run: tests/oci-publish-smoke-contract.sh
+
+  # Pull-request build gate. Resolves the targets the PR can actually break
+  # from the path ownership declared in elements/targets.json
+  # (`just changed-targets`), and a change to a shared path builds the canary
+  # image instead of the world.
+  changed-targets:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      oci_images: ${{ steps.resolve.outputs.oci_images }}
+      printing: ${{ steps.resolve.outputs.printing }}
+      any_oci: ${{ steps.resolve.outputs.any_oci }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the recipe diffs against the merge base so the PR is
+          # judged on its own changes only.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just
+      - id: resolve
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          TARGETS="$(just changed-targets "${BASE_SHA}" HEAD)"
+          echo "==> affected targets: ${TARGETS}"
+          OCI="$(jq -c '.oci_images' <<<"${TARGETS}")"
+          {
+            echo "oci_images=${OCI}"
+            echo "printing=$(jq -r '.printing' <<<"${TARGETS}")"
+            echo "any_oci=$(jq -r '.oci_images | length > 0' <<<"${TARGETS}")"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Changed-target selection"
+            echo
+            echo "- Selected OCI images: \`$(jq -r '.oci_images | if length == 0 then "none" else join(", ") end' <<<"${TARGETS}")\`"
+            echo "- Selected printing targets: \`$(jq -r '.printing' <<<"${TARGETS}")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify multi-arch ref parity
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/check_multiarch_refs.py --base "${BASE_SHA}" --head HEAD
+
+  # Deliberately NOT a call into oci-images.yml: this job has no login, tag,
+  # push, sign, or attest step at all, so a pull request -- including one from
+  # a fork -- has no code path to publication. It only needs `contents: read`.
+  pr-build-oci:
+    needs: changed-targets
+    if: github.event_name == 'pull_request' && needs.changed-targets.outputs.any_oci == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJson(needs.changed-targets.outputs.oci_images) }}
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just
+      - name: Compute OCI Metadata
+        run: |
+          echo "OCI_IMAGE_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "OCI_IMAGE_CREATED=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
+      - name: Build and verify ${{ matrix.image }} (${{ matrix.arch }})
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          BUILD_IMAGE_NAME="${IMAGE}" just build
+          BUILD_IMAGE_NAME="${IMAGE}" just verify
+
+  # Same shape for the shared printing lane: build the runtime layer (which
+  # compiles pappl, pappl-retrofit, and the patched FSDK printing stack and
+  # runs the slim-printing gate), build the opt-in printing stacks
+  # (foomatic-db and mutool), and smoke-test the runtime layer without any
+  # registry login, push, signing, or OIDC permissions.
+  pr-build-printing:
+    needs: changed-targets
+    if: github.event_name == 'pull_request' && needs.changed-targets.outputs.printing == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just
+      - name: Build and smoke-test ${{ matrix.arch }} printing targets
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if just bst source fetch gnome-build-meta.bst; then
+              break
+            fi
+            echo "bst source fetch failed (attempt ${attempt}/5)" >&2
+            if [[ "${attempt}" -eq 5 ]]; then exit 1; fi
+            sleep 15
+          done
+          just build-printing-runtime-layer
+          just bst --network-retries 5 build \
+            --ignore-project-source-remotes \
+            --source-remote url=https://cache.projectbluefin.io:11001,push=false \
+            printing/foomatic-db.bst printing/mutool.bst
+          IMAGE_ID="$(podman pull -q oci:.build-out)"
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/gs --version
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/python3 -c 'import ssl'
+          podman run --rm --network none "${IMAGE_ID}" /usr/bin/bash -ec \
+            'test -x /usr/bin/catatonit; test -x /usr/bin/dbus-daemon'
+
+  # One stable check for branch protection, including intentionally skipped builds.
+  pr-builds:
+    name: PR builds
+    needs: [changed-targets, pr-build-oci, pr-build-printing]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check PR build results
+        env:
+          CHANGED_TARGETS: ${{ needs.changed-targets.result }}
+          OCI_BUILD: ${{ needs.pr-build-oci.result }}
+          PRINTING_BUILD: ${{ needs.pr-build-printing.result }}
+        run: |
+          for result in "$CHANGED_TARGETS" "$OCI_BUILD" "$PRINTING_BUILD"; do
+            if [[ "$result" == failure || "$result" == cancelled ]]; then
+              echo "A required PR build dependency ended with $result" >&2
+              exit 1
+            fi
+          done

@@ -13,6 +13,22 @@ name: Printing base bundle
 on:
   push:
     branches: [main]
+    paths:
+      - 'project.conf'
+      - 'just/printing.just'
+      - 'elements/printing/**'
+      - 'elements/base/**'
+      - 'elements/freedesktop-sdk.bst'
+      - 'elements/gnome-build-meta.bst'
+      - 'elements/plugins/**'
+      - 'include/aliases.yml'
+      - 'patches/**'
+      - 'scripts/printing_base_bundle.py'
+      - 'scripts/bst-key.sh'
+      - 'scripts/retry-backoff.sh'
+      - '.github/workflows/printing-base.yml'
+      - '.github/actions/apt-update/**'
+      - '.github/actions/ghcr-login/**'
   schedule:
     - cron: '23 2 * * *'
   # Any ref. Only main publishes the keyed and latest tags; any other ref
@@ -65,6 +81,14 @@ jobs:
       - name: Install host requirements
         run: sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
       - name: Install Cosign
+        id: cosign
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Install Cosign (retry)
+        if: steps.cosign.outcome != 'success'
+        timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Resolve key and tags
@@ -95,14 +119,10 @@ jobs:
           echo "==> printing/base.bst ${ARCH} full key ${KEY}; tags: ${TAGS}"
 
       - name: Log in to ghcr
-        env:
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.docker
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin'
-          scripts/retry-backoff.sh sh -c 'echo "${GH_TOKEN}" | podman login ghcr.io -u "${GH_ACTOR}" --password-stdin --compat-auth-file ~/.docker/config.json'
+        uses: ./.github/actions/ghcr-login
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          actor: ${{ github.actor }}
 
       - name: Build the bundle
         id: bundle

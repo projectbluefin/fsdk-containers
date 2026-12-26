@@ -143,7 +143,7 @@ just sbom <image>                              # SPDX inventory for the same ele
 ```
 
 CI runs exactly these two lines per image/arch inside the `pr-build-oci` job
-(`.github/workflows/build.yml`, the "Build and verify" step), so **a green
+(`.github/workflows/ci.yml`, the "Build and verify" step), so **a green
 `pr-build-oci (<image>, <arch>)` is the verify contract for that image on that
 architecture.** Nothing else proves it — `just validate` only resolves the graph.
 
@@ -152,7 +152,7 @@ To re-derive the gate set rather than trusting this doc:
 ```
 python3 scripts/verify_contract.py <image> --env   # the image's gates
 grep -n 'FORBIDDEN' -A 20 scripts/verify_contract.py
-grep -n 'just build\|just verify' .github/workflows/build.yml
+grep -n 'just build\|just verify' .github/workflows/ci.yml
 grep -n 'bash' include/slim.yml                    # the explicit shell removal
 ```
 

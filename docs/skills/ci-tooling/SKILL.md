@@ -321,13 +321,8 @@ compiled from scratch in every run. Measured (runs 37962030576, 37401968758, 372
 |---|---|---|---|
 | `node/node.bst` | `node` (measured on retired `review-runtime`) | 97-127 min | 86 min |
 
-**Main runs are never cancelled.** `build.yml`, `oci-images.yml` and
-`printing-base.yml` set `cancel-in-progress` only for pull requests / non-main
-refs. With `cancel-in-progress: true`, 67 of the last 100 main `build.yml`
-runs were cancelled by the next push, before the ~2h `node.bst` leg could
-finish. Now a newer main push waits behind the running one (GitHub keeps one
-pending run per group). In a reusable workflow `github.event_name` is the
-caller's event, so `oci-images.yml` uses the same expression.
+`build.yml` and `printing-base.yml` set `cancel-in-progress` only for non-main
+refs (`ci.yml` cancels superseded PRs; `oci-images.yml` inherits the caller).
 
 **Opt-in artifact push.** `.github/actions/bst-cache-config` (a port of
 projectbluefin/dakota's `generate-bst-ci-config`) runs before non-PR BuildStream
@@ -465,8 +460,8 @@ If `validate` or `verify` show the same intermittent failure, retry the fetch ex
 
 ## Verification
 
-Workflow regression tests must match a discovery pattern in `image-catalog.yml`
-and the Justfile (for example, `test_catalog*.py`); `test_catalog_gate_coverage.py`
+Workflow regression tests must match a discovery pattern in `ci.yml`
+(`image-catalog`) and the Justfile (for example, `test_catalog*.py`); `test_catalog_gate_coverage.py`
 rejects modules that no gate discovers.
 
 - [ ] Every `uses:` line has a full 40-char SHA and its exact release tag in the comment, or, for a first-party `projectbluefin/actions` `v1` pin, the inline `ref-version-mismatch` exception explained in [workflow-structure.md](references/workflow-structure.md)

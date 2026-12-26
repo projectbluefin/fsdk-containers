@@ -27,7 +27,7 @@ jobs:
           # checks on it.
           persist-credentials: false
 
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just
 
@@ -78,25 +78,19 @@ jobs:
           BRANCH="auto/update-fsdk"
           
           # Configure Git
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           
           # Create and switch to the branch
           git checkout -b "$BRANCH"
           git add elements/freedesktop-sdk.bst
-          git commit -m "chore: bump freedesktop-sdk point release" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          git commit -m "chore: bump freedesktop-sdk point release"
           
           # Push with the app token, not the workflow's own credentials: a
           # branch pushed with GITHUB_TOKEN does not trigger the build
           # workflow, so the bump PR would carry no checks at all. Force push
-          # to overwrite any previous update branch. `base64 -w0` keeps GNU
-          # base64's 76-column wrap from splitting the header, and
-          # `::add-mask::` registers the base64 blob (GitHub masks the raw
-          # token, not its encoding) in case git ever prints resolved config.
-          BASIC=$(echo -n "x-access-token:${GH_TOKEN}" | base64 -w0)
-          echo "::add-mask::${BASIC}"
-          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${BASIC}" \
-            push --force "https://github.com/${REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+          # to overwrite any previous update branch.
+          scripts/git-push-token.sh "${REPOSITORY}" "${BRANCH}" --force
           
           # Create pull request if it doesn't already exist
           EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
