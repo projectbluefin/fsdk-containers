@@ -17,10 +17,10 @@ sources:
   (?):
   - arch == "x86_64":
       url: "https://github.com/oras-project/oras/releases/download/v%{oras_version}/oras_%{oras_version}_linux_amd64.tar.gz"
-      ref: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+      ref: a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
   - arch == "aarch64":
       url: "https://github.com/oras-project/oras/releases/download/v%{oras_version}/oras_%{oras_version}_linux_arm64.tar.gz"
-      ref: b84269e78dfc2d5329a4aab373da3200de95e6c138338cf6c66c10c0a3f248c1
+      ref: 26a0cc897d9237b828c997b767d096798cdb46184183e20765d623edaf3eba95
   filename: oras.tar.gz
 
 config:
