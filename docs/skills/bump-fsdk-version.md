@@ -75,9 +75,9 @@ built and published for early testing.
    > the `:25.08` tag a downstream consumer was still pinned to — the fix had shipped, just
    > under a different, newer tag.
    >
-   > If a fix genuinely needs to reach the old line, it must be built and published from a
-   > commit where the old FSDK ref is still pinned (e.g. a maintenance branch cut before the
-   > bump) — merging it to `main` after the bump only ever reaches the new line's tags. When
+   > A fix that must reach the old line has to land on `main` before the bump: merging it
+   > afterwards only ever reaches the new line's tags, and `oci-images.yml` publishes only
+   > from `main`, so a manual run on a maintenance branch builds and verifies only. When
    > filing or triaging "tool X is missing" reports, always check *which* tag/digest was
    > actually tested against, and cross-reference it with the FSDK line `main` was pinned to
    > when that tag was last published (`git log -1 --format=%cI <tag's org.opencontainers.image.revision label>` against `elements/freedesktop-sdk.bst`'s history).
