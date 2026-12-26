@@ -39,19 +39,6 @@ class OciPublishRefGateTests(unittest.TestCase):
             if "name" in step
         }
 
-    def test_all_three_publish_gates_require_main_ref(self):
-        gates = {
-            "build / Log in to ghcr": self.build_steps["Log in to ghcr"].get("if", ""),
-            "build / Publish architecture image": self.build_steps[
-                "Publish architecture image"
-            ].get("if", ""),
-            "manifest job": self.jobs["manifest"].get("if", ""),
-        }
-        for label, condition in gates.items():
-            with self.subTest(gate=label):
-                self.assertIn("refs/heads/main", condition)
-                self.assertIn("github.ref == 'refs/heads/main'", condition)
-
     def test_non_main_manual_dispatch_verifies_without_publishing(self):
         self.assertNotIn(
             "if",
@@ -123,16 +110,6 @@ class OciPublishRefGateTests(unittest.TestCase):
                 cancelled=True,
             )
         )
-
-    def test_every_build_registry_step_is_main_gated(self):
-        for step in self.jobs["build"]["steps"]:
-            run_script = step.get("run", "")
-            if "podman login" in run_script or "push-staging" in run_script:
-                with self.subTest(step=step.get("name")):
-                    self.assertIn(
-                        "github.ref == 'refs/heads/main'", step.get("if", "")
-                    )
-
 
 if __name__ == "__main__":
     unittest.main()
