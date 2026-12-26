@@ -5,6 +5,7 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
 - freedesktop-sdk.bst:components/pkg-config.bst
 - freedesktop-sdk.bst:components/gawk.bst
+- freedesktop-sdk.bst:components/python3.bst
 
 depends:
 - lab-runner/libtpms.bst
