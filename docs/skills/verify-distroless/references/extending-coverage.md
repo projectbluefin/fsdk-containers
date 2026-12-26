@@ -26,7 +26,7 @@ extend coverage:
      args: ["--version"]
    ```
    `catalog/buildah.yaml`, `catalog/qemu-img.yaml`, `catalog/python.yaml`, and
-   `catalog/review-runtime.yaml` all use this form. An image with no declared
+   `catalog/node.yaml` all use this form. An image with no declared
    entrypoint puts the binary first instead — `catalog/skopeo.yaml` uses
    `args: ["skopeo", "--version"]`.
    If the primary binary is not the entrypoint, override it so `podman run`
