@@ -67,8 +67,8 @@ Adding a workflow means adding its row in the same change.
 | `pr-build-printing` (`build.yml`) | `pull_request`, when printing is affected | build `oci/printing-runtime-layer.bst` (`printing/base.bst`, `pappl`, `pappl-retrofit`, `slim-printing` gate), `printing/foomatic-db.bst`, and `printing/mutool.bst`, plus offline runtime smoke tests per architecture. No login, push, sign, or OIDC permissions |
 | `matrix` (`build.yml`) | not on `pull_request` | scopes `push: [main]` via `just changed-targets` (rebuilding the full `elements/targets.json` list on `shared_paths`, `repository_dispatch`, or untargeted `workflow_dispatch`), or narrows to a validated manual-dispatch image |
 | `oci-images` (`build.yml`) | after `matrix`, when `any_oci == 'true'` | matrix-calls `oci-images.yml` once per selected image |
-| `build` (`oci-images.yml`) | called for `push`/`workflow_dispatch`/`repository_dispatch` | matrix per architecture (x86_64 + aarch64) for that one image: build + verify + `just push-staging` to same-repo `staging-<arch>` with zstd compression |
-| `manifest` (`oci-images.yml`) | after that image's `build` matrix on `push`/`workflow_dispatch` | assemble and push the image's multi-arch manifest from same-repo `staging-<arch>` digests, sign, attach SBOM, publish GitHub provenance attestations, register active FSDK minor tag with Artifact Hub |
+| `build` (`oci-images.yml`) | called for `push`/`workflow_dispatch`/`repository_dispatch` | matrix per architecture (x86_64 + aarch64) for that one image: build + verify, plus GHCR login and `just push-staging` to same-repo `staging-<arch>` with zstd compression on `refs/heads/main` only (excluding `repository_dispatch`) |
+| `manifest` (`oci-images.yml`) | after that image's `build` matrix on `push`/`workflow_dispatch` on `refs/heads/main` | assemble and push the image's multi-arch manifest from same-repo `staging-<arch>` digests, sign, attach SBOM, publish GitHub provenance attestations, register active FSDK minor tag with Artifact Hub |
 | `publish-smoke` (`oci-images.yml`) | after `manifest` succeeds | native-runner pull of each architecture digest resolved from the manifest index, OCI-config smoke execution, anchored Cosign signature verification, and SBOM referrer discovery |
 | `summary` (`build.yml`) | `always()`, not on `pull_request` | queries the Jobs API for the run and renders a target/status/duration table to the step summary |
 
@@ -82,12 +82,19 @@ The **canonical manifest** for the OCI image lane is `elements/targets.json`
 `image-matrix`/`validate`/`sbom`/`sboms` all derive their image lists from it.
 Nothing else hand-maintains a copy of the image list.
 
-`repository_dispatch` (used by the automated FSDK bump PR check) is
-**verification-only**: it checks out the payload branch and runs both native
-architecture builds plus `just verify`, but it must not log in, push per-arch
-images, assemble manifests, sign, or publish attestations. This prevents
-unreviewed bump branches from moving minor production tags. The
-same caution applies to the VM guest's publish step: it only runs on
+`repository_dispatch` (used by the automated FSDK bump PR check) and manual
+`workflow_dispatch` runs on non-`main` branches are **verification-only**: they
+check out the requested ref and run both native architecture builds plus
+`just verify`, but they must not log in, push per-arch `staging-<arch>` images,
+assemble manifests, sign, or publish attestations. Both the `build` job's GHCR
+login / `push-staging` steps and the `manifest` job require
+`github.ref == 'refs/heads/main'` (tested by
+`tests/test_catalog_oci_publish_ref_gate.py`). Gating `staging-<arch>` on
+`main` is essential as well as gating `manifest`, because `staging-<arch>` tags
+are shared across refs while concurrency is per ref — an unreviewed branch run
+overlapping a `main` run could otherwise overwrite the staging image `main`
+then publishes. This prevents unreviewed branch content from moving production
+tags. The same caution applies to the VM guest's publish step: it only runs on
 `push`/`workflow_dispatch`, never `repository_dispatch`.
 
 ### Main build alerts

@@ -75,9 +75,9 @@ built and published for early testing.
    > the `:25.08` tag a downstream consumer was still pinned to — the fix had shipped, just
    > under a different, newer tag.
    >
-   > If a fix genuinely needs to reach the old line, it must be built and published from a
-   > commit where the old FSDK ref is still pinned (e.g. a maintenance branch cut before the
-   > bump) — merging it to `main` after the bump only ever reaches the new line's tags. When
+   > A fix that must reach the old line has to land on `main` before the bump: merging it
+   > afterwards only ever reaches the new line's tags, and `oci-images.yml` publishes only
+   > from `main`, so a manual run on a maintenance branch builds and verifies only. When
    > filing or triaging "tool X is missing" reports, always check *which* tag/digest was
    > actually tested against, and cross-reference it with the FSDK line `main` was pinned to
    > when that tag was last published (`git log -1 --format=%cI <tag's org.opencontainers.image.revision label>` against `elements/freedesktop-sdk.bst`'s history).
@@ -159,4 +159,4 @@ Before merging a bump:
 FSDK releases (point releases and beta/pre-releases) are tracked automatically via the `.github/workflows/auto-update-fsdk.yml` GHA workflow.
 - **Trigger:** Daily cron schedule at `03:00 UTC` and manual `workflow_dispatch`.
 - **Mechanism:** Runs `just bst source track freedesktop-sdk.bst` to check for newer refs on the tracking line. If the junction ref changes, the workflow validates the element graph, pushes the fixed branch `auto/update-fsdk`, opens an automated PR from it, and dispatches a verification build via `repository_dispatch`.
-- **Build Loop:** The dispatched build workflow checks out the PR branch, rebuilds, and verifies only — publication (tags/manifests) is gated to `push`/`workflow_dispatch` in `oci-images.yml`, so an unreviewed bump branch never moves production tags. Manifests are only assembled when both `x86_64` and `aarch64` builds succeed, preventing a single failed architecture from overwriting multi-arch tags.
+- **Build Loop:** The dispatched build workflow checks out the PR branch, rebuilds, and verifies only — publication (tags/manifests) is gated to `push`/`workflow_dispatch` on `main` in `oci-images.yml`, so an unreviewed bump branch never moves production tags. Manifests are only assembled when both `x86_64` and `aarch64` builds succeed, preventing a single failed architecture from overwriting multi-arch tags.

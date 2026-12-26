@@ -92,7 +92,8 @@ When a user or agent forks or clones this repository, the GitHub Actions workflo
 The workflows are pre-configured to dynamically detect the repository owner and publish to their GitHub Container Registry:
 - Image name template: `ghcr.io/${{ github.repository_owner }}/<image>`
 - Push credentials: Uses the built-in `${{ secrets.GITHUB_TOKEN }}` which has write access.
-- Publication only runs on `push`/`workflow_dispatch`; `pull_request` jobs are
+- Publication only runs on `push`/`workflow_dispatch` from `main`; manual runs on
+  other branches build and verify only. `pull_request` jobs are
   read-only (`contents: read`, no login/push anywhere in them), so fork PRs
   build but never publish.
 

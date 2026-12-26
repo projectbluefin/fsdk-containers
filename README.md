@@ -68,8 +68,8 @@ main-branch build with:
       --certificate-identity "https://github.com/projectbluefin/fsdk-containers/.github/workflows/oci-images.yml@refs/heads/main" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
-(Builds triggered from other refs, e.g. dispatch test builds, are signed with the
-corresponding branch ref in the certificate identity.)
+(`oci-images.yml` publishes and signs only from `main`. Its manual builds from other
+refs build and verify only, so they produce no published image or signature.)
 
 **Some older exact-version tags carry no signature.** Every newly published tag
 is signed. Between 2026-08-20 (#166) and the fix for #610, builds signed only
