@@ -161,11 +161,13 @@ jobs:
 
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
+      # github.event.inputs values are strings, so compare with 'true': against
+      # the boolean true this is always unequal and a dry run would publish.
       - name: Publish GitHub Release
         if: >-
           steps.meta.outputs.skip != 'true' &&
           steps.digests.outputs.skip != 'true' &&
-          github.event.inputs.dry_run != true
+          github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
