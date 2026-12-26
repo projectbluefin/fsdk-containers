@@ -97,11 +97,11 @@ install `avahi-daemon`.
 
 ## printing-base-devel bundle
 
-`.github/workflows/printing-base.yml` runs on push to `main`, nightly, and
+`.github/workflows/printing-base.yml` runs on path-filtered pushes to `main`, nightly, and
 `workflow_dispatch`. It never runs on pull requests; instead, pull requests
 touching `printing_paths` in `elements/targets.json` build `printing/base.bst`
 (via `oci/printing-runtime-layer.bst`), `printing/foomatic-db.bst`, and
-`printing/mutool.bst` in `build.yml`'s `pr-build-printing` job under the
+`printing/mutool.bst` in `ci.yml`'s `pr-build-printing` job under the
 required `PR builds` check. For each arch, `just printing-base-bundle` runs
 `bst build printing/base.bst printing/foomatic-db.bst` in a clean cache. That pulls whatever a
 configured remote serves and builds the rest. Only the artifacts that were
@@ -165,10 +165,10 @@ applies its removals and filesystem gate before OCI assembly.
 
 Pull requests touching `printing_paths` in `elements/targets.json` build and
 smoke-test `oci/printing-runtime-layer.bst` (alongside `printing/foomatic-db.bst`
-and `printing/mutool.bst`) on both native architectures in `build.yml`'s
+and `printing/mutool.bst`) on both native architectures in `ci.yml`'s
 `pr-build-printing` job (aggregated into the required `PR builds` check) with
 only `contents: read`: no login, push, signing, or OIDC.
-`.github/workflows/printing-runtime-layer.yml` runs on push to `main`, nightly,
+`.github/workflows/printing-runtime-layer.yml` runs on path-filtered pushes to `main`, nightly,
 and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-layer`:
 - Main publishes `<arch>-<full-key>` and the multi-arch `run-<run_id>` index.
 - Other dispatched refs publish `<arch>-test-<run_id>` and `test-<run_id>`.
@@ -437,7 +437,7 @@ changing its contract.
 synthetic layer holding one instance of every forbidden glob plus a keep-list
 of what the apps need, and proves the gate fails closed. It is the only thing
 in this repository that executes the fragment; `just catalog-check` and
-`image-catalog.yml` run it.
+`ci.yml` run it.
 
 ## Consumer CI wiring — the junction tracker
 

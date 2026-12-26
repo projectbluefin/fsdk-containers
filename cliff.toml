@@ -2,7 +2,7 @@
 #
 # Generates structured changelogs from Conventional Commits, separating real
 # container/sysext/runtime changes from CI, docs, and GitHub Actions pin churn.
-# Consumed by .github/workflows/release.yml and scripts/generate_release_notes.py.
+# Consumed by .github/workflows/build.yml and scripts/generate_release_notes.py.
 
 [changelog]
 header = ""

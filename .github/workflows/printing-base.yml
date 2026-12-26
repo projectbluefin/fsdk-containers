@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'project.conf'
+      - 'just/bst.just'
       - 'just/printing.just'
       - 'elements/printing/**'
       - 'elements/base/**'
