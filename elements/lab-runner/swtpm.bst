@@ -18,8 +18,6 @@ depends:
 variables:
   # renovate: datasource=github-releases depName=stefanberger/swtpm
   swtpm_version: 0.10.2
-  # swtpm's autogen.sh runs autoreconf in the source tree.
-  build-dir: ''
   autogen: NOCONFIGURE=1 ./autogen.sh
   conf-local: >-
     --without-cuse

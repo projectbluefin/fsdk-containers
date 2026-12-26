@@ -11,8 +11,6 @@ depends:
 variables:
   # renovate: datasource=github-releases depName=stefanberger/libtpms
   libtpms_version: 0.10.3
-  # libtpms's autogen.sh runs autoreconf in the source tree.
-  build-dir: ''
   autogen: NOCONFIGURE=1 ./autogen.sh
   conf-local: >-
     --with-tpm2

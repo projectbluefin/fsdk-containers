@@ -44,11 +44,11 @@ Sourced from `elements/lab-runner/lab-runner-stack.bst`:
 | mtools (`mcopy`, `mmd`, `mformat`) | `freedesktop-sdk.bst:components/mtools.bst` | `mformat`/`mmd`/`mcopy` round-trip on a temp FAT image |
 | gnupg (`gpg`, `gpgv`) | `freedesktop-sdk.bst:components/gnupg.bst` | standard-userland gate; `gpgv --version` |
 | binutils (`objcopy`) | `lab-runner/objcopy.bst` | standard-userland gate; `objcopy --version` |
-| dosfstools (`mkfs.vfat`), e2fsprogs (`mkfs.ext4`), xfsprogs (`mkfs.xfs`) | `freedesktop-sdk.bst:components/dosfstools.bst`, `e2fsprogs.bst`, `xfsprogs.bst` | standard-userland gate; `mkfs.vfat` on a temp FAT image |
-| helm | `lab-runner/helm.bst` | standard-userland gate |
+| dosfstools (`mkfs.vfat`), e2fsprogs (`mkfs.ext4`), xfsprogs (`mkfs.xfs`) | `freedesktop-sdk.bst:components/dosfstools.bst`, `e2fsprogs.bst`, `xfsprogs.bst` | standard-userland gate; `mkfs.vfat` on a temp FAT image; `mkfs.xfs -q` on a 300 MiB sparse image |
+| helm | `lab-runner/helm.bst` | standard-userland gate; `helm version --short` |
 | oras | `lab-runner/oras.bst` | standard-userland gate; `oras version` |
-| headless KVM+slirp+TPM QEMU (`qemu-system-<arch>`, `qemu-img`) | `lab-runner/qemu.bst` | `qemu-img` in standard-userland gate; `qemu-system-<arch> --version` |
-| swtpm (`swtpm`, `swtpm_setup`, `libtpms`) | `lab-runner/swtpm.bst` | standard-userland gate |
+| headless KVM+slirp+TPM QEMU (`qemu-system-<arch>`, `qemu-img`) | `lab-runner/qemu.bst` | `qemu-img` in standard-userland gate; `qemu-system-<arch> --version` and `-tpmdev help` emulator check |
+| swtpm (`swtpm`, `swtpm_setup`, `libtpms`) | `lab-runner/swtpm.bst` | standard-userland gate; `swtpm --version` and `swtpm_setup --version` |
 | Secure Boot OVMF firmware | `freedesktop-sdk.bst:components/ovmf-maybe.bst` | non-empty `OVMF_CODE.fd`/`OVMF_VARS.fd` (x86_64) or `QEMU_EFI.fd`/`QEMU_VARS.fd` (aarch64) under `/usr/share/ovmf/` (upstream FSDK builds only this Secure Boot variant — no `OVMF_CODE_INSECURE.fd` or `OVMF_VARS_FOREIGN.fd`) |
 
 `gzip` is not optional beside `tar`: GNU tar execs the `gzip` binary for
