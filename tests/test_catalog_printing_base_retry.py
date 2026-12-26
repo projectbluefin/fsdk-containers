@@ -26,7 +26,13 @@ class PrintingBaseRetryTest(unittest.TestCase):
         ]
 
     def test_every_login_is_retried(self):
-        logins = self._command_lines("podman login ghcr.io")
+        self.assertIn("./.github/actions/ghcr-login", WORKFLOW)
+        self.assertNotIn("podman login ghcr.io", WORKFLOW)
+        action = (ROOT / ".github/actions/ghcr-login/action.yml").read_text()
+        logins = [
+            line for line in action.splitlines()
+            if "podman login ghcr.io" in line and not line.lstrip().startswith("#")
+        ]
         self.assertGreaterEqual(len(logins), 2)
         for line in logins:
             self.assertIn("scripts/retry-backoff.sh", line, line)

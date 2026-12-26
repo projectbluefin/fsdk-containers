@@ -144,7 +144,7 @@ def _git(repo_root: Path, *args: str, check: bool = True) -> subprocess.Complete
 def _detect_prev_tag(repo_root: Path, exclude_tag: str) -> str | None:
     # Without versionsort.suffix, git's version sort ranks prerelease tags such
     # as v26.08rc.1 above the final v26.08.6, so the "previous release" would
-    # be an old test build. Keep in step with the same query in release.yml.
+    # be an old test build. Keep in step with the same query in build.yml.
     proc = _git(
         repo_root,
         "-c", "versionsort.suffix=alpha",

@@ -5,13 +5,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = (ROOT / ".github/workflows/oci-images.yml").read_text()
+GHCR_LOGIN = (ROOT / ".github/actions/ghcr-login/action.yml").read_text()
 HELPER = ROOT / "scripts/retry-backoff.sh"
 
 
 class OciImagesRetryTest(unittest.TestCase):
     def test_every_login_is_retried(self):
-        logins = [l for l in WORKFLOW.splitlines() if "podman login ghcr.io" in l]
-        self.assertGreaterEqual(len(logins), 4)
+        self.assertGreaterEqual(WORKFLOW.count("./.github/actions/ghcr-login"), 3)
+        self.assertNotIn("podman login ghcr.io", WORKFLOW)
+        logins = [l for l in GHCR_LOGIN.splitlines() if "podman login ghcr.io" in l]
+        self.assertGreaterEqual(len(logins), 2)
         for line in logins:
             self.assertIn("scripts/retry-backoff.sh", line, line)
 

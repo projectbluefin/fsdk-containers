@@ -4,17 +4,20 @@ Detail referenced from [`../SKILL.md`](../SKILL.md). Read the skill first.
 
 ## Workflow Structure
 
-`build.yml` is a thin orchestrator; each OCI image runs in its own call to
-the reusable `oci-images.yml` workflow so a failure in one never blocks or
-obscures another in the Actions UI:
+`build.yml` is the publish-only orchestrator; each OCI image runs in its own
+call to the reusable `oci-images.yml` workflow so a failure in one never blocks
+or obscures another in the Actions UI. Pull-request and merge-queue checks live
+in `ci.yml` with zero publication credentials:
 
 | File | Called by | Purpose |
 |---|---|---|
-| `build.yml` | GitHub triggers | `validate` + the pull-request build gate (`changed-targets`, `pr-build-oci`, `pr-build-printing`, `pr-builds`), `matrix` (resolves affected OCI images via `just changed-targets` on push to `main`, or the full manifest on `shared_paths`/`repository_dispatch`/untargeted dispatch), fans out one `oci-images.yml` call per image, then a `summary` job |
-| `oci-images.yml` | `build.yml` via `workflow_call`, `image` input | `build` + `manifest` + `publish-smoke` jobs for exactly one OCI distroless image |
-| `printing-base.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds `printing/base.bst` per arch from a clean cache and publishes its artifact closure as the signed `printing-base-devel` CAS bundle ([printing-base.md](../../printing-base.md)) |
-| `printing-runtime-layer.yml` | push to `main`, nightly, dispatch (never `pull_request`) | builds, publishes, and signs the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
-| `.github/actions/apt-update` | `build.yml`, `brew-nspawn.yml`, `printing-base.yml`, and `printing-runtime-layer.yml` | composite action: refresh Ubuntu package lists, retrying up to five times with 30 seconds between attempts |
+| `ci.yml` | `pull_request`, `merge_group`, `push` to `main` | consolidated PR and merge-queue gates: `actionlint`, `zizmor`, `image-catalog`, `skill-catalog`, `validate-renovate`, `validate`, `changed-targets`, `pr-build-oci`, `pr-build-printing`, and `pr-builds` |
+| `build.yml` | `push` to `main`, `repository_dispatch`, `workflow_dispatch` | publish-only orchestrator: `matrix` (resolves affected OCI images via `just changed-targets` on push to `main`, or the full manifest on `shared_paths`/`repository_dispatch`/untargeted dispatch), fans out one `oci-images.yml` call per image, runs the `release` job for new FSDK point releases (or `release_only` dispatch with `release_dry_run` defaulting to `true`), then a `summary` job |
+| `oci-images.yml` | `build.yml` via `workflow_call`, `image` input | `[reusable]` `build` + `manifest` + `publish-smoke` jobs for exactly one OCI distroless image |
+| `printing-base.yml` | path-filtered push to `main`, nightly, dispatch (never `pull_request`) | builds `printing/base.bst` per arch from a clean cache and publishes its artifact closure as the signed `printing-base-devel` CAS bundle ([printing-base.md](../../printing-base.md)) |
+| `printing-runtime-layer.yml` | path-filtered push to `main`, nightly, dispatch (never `pull_request`) | builds, publishes, and signs the shared `printing-runtime-layer` OCI base ([printing-base.md](../../printing-base.md)) |
+| `.github/actions/apt-update` | `brew-nspawn.yml`, `printing-base.yml`, and `printing-runtime-layer.yml` | composite action: refresh Ubuntu package lists, retrying up to five times with 30 seconds between attempts |
+| `.github/actions/ghcr-login` | `oci-images.yml`, `printing-base.yml`, and `printing-runtime-layer.yml` | composite action: log in to `ghcr.io` with podman (and write `~/.docker/config.json`) via `scripts/retry-backoff.sh` |
 | `.github/actions/bst-cache-config` | `oci-images.yml` and `brew-nspawn.yml` | composite action: when `CASD_CLIENT_CERT`/`CASD_CLIENT_KEY` are set, adds `cache.projectbluefin.io:11002` via `BST_FLAGS=--config`; push only on main push/dispatch/schedule, else pull; no-op without them; excluded from PR jobs to keep mTLS key off PR runners (see SKILL.md "Slow elements, main-run concurrency, and the shared cache") |
 | `.github/actions/seed-printing-base` | printer application repos (consumers), pinned by full SHA | composite action: cosign-verifies the signed `printing-base-devel` bundle for one arch and seeds the consumer's BuildStream cache with `fsdk-containers.bst:printing/base.bst` (consumer contract rule 4); never fails the job, warns and falls back to a local build ([printing-base.md](../../printing-base.md)) |
 
@@ -22,19 +25,14 @@ Supporting workflows, none of which touch publication:
 
 | File | Trigger | Purpose |
 |---|---|---|
-| `actionlint.yml` | every PR and merge group; filtered push to `main` | lints and audits the pipeline itself |
-| `validate-renovate.yml` | PR/push touching `renovate.json` | thin caller into `projectbluefin/actions` |
 | `scorecard.yml` | weekly, push to `main`, branch-protection changes | OpenSSF Scorecard into code scanning |
-| `vulnerability-scan.yml` | weekly, dispatch | Grype over the **published SPDX SBOM**, not the rootfs (see below) |
+| `vulnerability-scan.yml` | weekly, dispatch | Grype over the **published SPDX SBOM**, not the rootfs (`max-parallel: 4`) |
 | `ghcr-cleanup.yml` | weekly, dispatch | prunes untagged manifests for this repo's packages only, keeps the newest 5 tagged `printing-base-devel` bundles per arch, deletes `printing-runtime-layer` run-/test- tags older than 14 days (key tags are kept), and removes bare `:latest` tags (dry-run on schedule; real delete only via `workflow_dispatch` with `dry_run` unchecked) |
 | `ci-alert.yml` | completed `Build images`, `Printing base bundle` or `Printing runtime layer` push or schedule run on `main` | on failure reopens that workflow's CI alert issue listing `failure`/`cancelled`/`timed_out` jobs (excluding `skipped` jobs); ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
-| `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch |
-| `image-catalog.yml` | every PR and merge group; filtered push to `main` | the generation gate: proves the committed `elements/oci/*.bst` are what `catalog/<name>.yaml` generates, and runs the `test_catalog*`/`test_generated*`/`test_verify_contract*`/`test_slim*`, `test_printing_base_bundle*` and `test_printing_runtime_layer*` suites. The only workflow that runs the Python tests |
-| `skill-catalog.yml` | every PR and merge group; filtered push to `main` | proves `docs/skills/index.json`/`index.md` match the skills' front matter, and enforces the 500-line hard cap on a skill file |
-| `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst` | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch. The only workflow here that writes to a branch |
+| `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch (pushes via `scripts/git-push-token.sh`) |
+| `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst`, `workflow_dispatch` (same-repo PR number) | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch via `scripts/git-push-token.sh`. The only workflow here that writes to a branch |
 | `brew-nspawn.yml` | relevant brew/shared-input PRs, weekly, dispatch | PR source/seed behavioral tests and native artifact inspection; native x86_64/aarch64 `just verify-brew-boot` (both formats and offline user scopes) weekly/on demand |
 | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, four-hour reconciliation at minute 17, Sunday 03:17 UTC label sync, dispatch, repository-config push | Prow slash commands (`/kind`, `/area`, `/hold`, `/lgtm`, `/approve`, `/triage`, `/priority`), reviewers/approvers from `OWNERS`, and label sync; `lgtm` on events, `sweep lgtm` on reconciliation |
-| `release.yml` | completed successful `Build images` push on `main`, dispatch | publishes a GitHub Release (`v<fsdk_version>`) with multi-lane inventory of OCI containers, shared runtime layers, machine images, and sysexts, component version diffs, grouped `git-cliff` changelog, and `release-manifest.json` |
 
 The four-hour merge backstop trades lower scheduled runner use for up to four
 hours of reconciliation delay, plus GitHub scheduling delays. Weekly label
@@ -46,7 +44,7 @@ or whole-file exceptions: edits can shift the former and the latter hide new
 findings. Run with `--no-config` to check inline exceptions independently.
 
 The one shared exception is a first-party `projectbluefin/actions` pin such as
-`find-alert-issue` or `validate-renovate.yml`. That repository advances its
+`find-alert-issue` or the `validate-renovate` job in `ci.yml`. That repository advances its
 managed `v1` tag on every merge, so the tag is ahead of the pin until Renovate's
 next digest update and `ref-version-mismatch` fires on an otherwise correct pin.
 Keep the full SHA and `# v1`, add `# zizmor: ignore[ref-version-mismatch]` on the
@@ -61,16 +59,23 @@ Adding a workflow means adding its row in the same change.
 
 | Job | Trigger | Purpose |
 |---|---|---|
-| `validate` (`build.yml`) | `pull_request` only | `bst show` element graph resolution, no build |
-| `changed-targets` (`build.yml`) | `pull_request` and `merge_group` | `just changed-targets` against the merge base: which OCI images and printing targets this PR can break |
-| `pr-build-oci` (`build.yml`) | `pull_request`, affected images only | build + `just verify` per affected image per architecture. No login, push, sign, or attest step exists in this job |
-| `pr-build-printing` (`build.yml`) | `pull_request`, when printing is affected | build `oci/printing-runtime-layer.bst` (`printing/base.bst`, `pappl`, `pappl-retrofit`, `slim-printing` gate), `printing/foomatic-db.bst`, and `printing/mutool.bst`, plus offline runtime smoke tests per architecture. No login, push, sign, or OIDC permissions |
-| `matrix` (`build.yml`) | not on `pull_request` | scopes `push: [main]` via `just changed-targets` (rebuilding the full `elements/targets.json` list on `shared_paths`, `repository_dispatch`, or untargeted `workflow_dispatch`), or narrows to a validated manual-dispatch image |
+| `actionlint` (`ci.yml`) | `pull_request`, `merge_group`, `push` to `main` | `Lint GitHub Actions` via `reviewdog/action-actionlint` |
+| `zizmor` (`ci.yml`) | `pull_request`, `merge_group`, `push` to `main` | `Audit GitHub Actions` via `zizmor` |
+| `image-catalog` (`ci.yml`) | `pull_request`, `merge_group`, `push` to `main` | `Validate image catalog`: element generation check and Python test suites |
+| `skill-catalog` (`ci.yml`) | `pull_request`, `merge_group`, `push` to `main` | `Validate skill catalog`: index check and 500-line skill cap |
+| `validate-renovate` (`ci.yml`) | `pull_request`, `push` to `main` | thin caller into `projectbluefin/actions` |
+| `validate` (`ci.yml`) | `pull_request` and `merge_group` | pinned requirements check, `bst show` element graph resolution, and publish smoke contract |
+| `changed-targets` (`ci.yml`) | `pull_request` and `merge_group` | `just changed-targets` against the merge base: which OCI images and printing targets this PR can break |
+| `pr-build-oci` (`ci.yml`) | `pull_request`, affected images only | build + `just verify` per affected image per architecture. No login, push, sign, or attest step exists in this job |
+| `pr-build-printing` (`ci.yml`) | `pull_request`, when printing is affected | build `oci/printing-runtime-layer.bst` (`printing/base.bst`, `pappl`, `pappl-retrofit`, `slim-printing` gate), `printing/foomatic-db.bst`, and `printing/mutool.bst`, plus offline runtime smoke tests per architecture. No login, push, sign, or OIDC permissions |
+| `pr-builds` (`ci.yml`) | `pull_request` and `merge_group` | stable aggregate check (`PR builds`) for branch protection |
+| `matrix` (`build.yml`) | `push`, `repository_dispatch`, `workflow_dispatch` (unless `release_only`) | scopes `push: [main]` via `just changed-targets` (rebuilding the full `elements/targets.json` list on `shared_paths`, `repository_dispatch`, or untargeted `workflow_dispatch`), or narrows to a validated manual-dispatch image |
 | `oci-images` (`build.yml`) | after `matrix`, when `any_oci == 'true'` | matrix-calls `oci-images.yml` once per selected image |
+| `release` (`build.yml`) | after `oci-images` on `push` to `main`, or `workflow_dispatch` (`release_only` defaults `release_dry_run` to `true`) | publishes a GitHub Release (`v<fsdk_version>`) with multi-lane inventory, component version diffs, grouped `git-cliff` changelog, and `release-manifest.json` |
 | `build` (`oci-images.yml`) | called for `push`/`workflow_dispatch`/`repository_dispatch` | matrix per architecture (x86_64 + aarch64) for that one image: build + verify + `just push-staging` to same-repo `staging-<arch>` with zstd compression |
-| `manifest` (`oci-images.yml`) | after that image's `build` matrix on `push`/`workflow_dispatch` | assemble and push the image's multi-arch manifest from same-repo `staging-<arch>` digests, sign, attach SBOM, publish GitHub provenance attestations, register active FSDK minor tag with Artifact Hub |
+| `manifest` (`oci-images.yml`) | after that image's `build` matrix on `push`/`workflow_dispatch` | assemble and push the image's multi-arch manifest from same-repo `staging-<arch>` digests, sign, attach SBOM, publish GitHub provenance attestations, register active FSDK minor tag with Artifact Hub (`scripts/register-artifacthub.sh`) |
 | `publish-smoke` (`oci-images.yml`) | after `manifest` succeeds | native-runner pull of each architecture digest resolved from the manifest index, OCI-config smoke execution, anchored Cosign signature verification, and SBOM referrer discovery |
-| `summary` (`build.yml`) | `always()`, not on `pull_request` | queries the Jobs API for the run and renders a target/status/duration table to the step summary |
+| `summary` (`build.yml`) | `always()` | queries the Jobs API for the run and renders a target/status/duration table to the step summary |
 
 Cold x86_64 builds of `node` run an expensive Node compile. Its OCI build job
 allows 330 minutes, below GitHub's six-hour limit; other image/architecture jobs
@@ -218,7 +223,7 @@ GHCR; gating it by *not having the code path* does not. Keep it that way.
 `tests/test_catalog_gate_coverage.py` proves every `tests/test_*.py` is really
 executed somewhere. A workflow reaches the Python suite in two ways and both
 count: spelling the `unittest discover` invocation itself, as
-`image-catalog.yml` and `skill-catalog.yml` do, or `run: just <recipe>` and
+`image-catalog` and `skill-catalog` do, or `run: just <recipe>` and
 letting the recipe spell it. Recipe names are resolved against the `Justfile`
 transitively across recipe dependencies, so adding a `run: just` step is a
 legitimate way to close a coverage hole — not only a literal discovery step.
@@ -369,20 +374,19 @@ that must *not* be absorbed.
 
 ### Repository settings that make the gate real (admin, not in git)
 
-Branch protection on `main` (verify: `gh api
-repos/projectbluefin/fsdk-containers/branches/main/protection`):
+Active ruleset **`main — review policy`** on `main` (verify: `gh api
+repos/projectbluefin/fsdk-containers/rulesets`):
 
-- Required status checks: **`validate` and `changed-targets` only** — the PR
-  build jobs (`pr-build-oci`/`pr-build-printing`) are *not* required (they are
-  path-scoped and would wedge PRs that skip them), so a red gate job does not
-  block the merge button. Read the full rollup before merging.
-- **Strict mode**: the head branch must be up to date with `main`, so every
-  merge invalidates the remaining queue — update-branch → checks → merge,
-  serially. There is no merge queue and repo-level auto-merge is off.
-- **`enforce_admins` is on**: `--admin` does not bypass anything.
+- Required status checks: **`validate`, `Lint GitHub Actions`, `Audit GitHub
+  Actions`, `Validate image catalog`, `Validate skill catalog`, and `PR builds`**.
+  The path-scoped PR build jobs (`pr-build-oci`/`pr-build-printing`) feed into
+  `PR builds` so skipped jobs never wedge a PR.
+- **Merge queue enabled** (`SQUASH`, `grouping_strategy: ALLGREEN`).
 - Reviews: 0 approvals required, but a changes-requested review from a writer
   blocks merging, and approvals dismiss stale on new pushes.
-- Squash merges only; force pushes disabled on `main`.
+- Non-fast-forward and deletion blocked on `main`.
+- Legacy branch protection also currently lists `validate` and `changed-targets`
+  (`strict: false`, `enforce_admins: false`).
 
 Merge-time gotchas observed in practice:
 

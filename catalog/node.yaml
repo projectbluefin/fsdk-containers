@@ -5,9 +5,10 @@ export_description: Minimal distroless Node.js LTS runtime built on freedesktop-
 keywords: distroless,freedesktop-sdk,bluefin,node,nodejs
 entrypoint: ["/usr/bin/node"]
 smoke:
-  # Exercise real runtime pieces (OpenSSL, zlib, ICU) linked from FSDK, not
-  # just --version.
-  args: ["-e", "require('crypto').createHash('sha256');require('zlib').gzipSync('x');console.log(new Intl.DateTimeFormat('en',{timeZone:'UTC'}).format(0),process.version)"]
+  # Exercise real runtime pieces (OpenSSL, zlib, full-ICU Intl + Segmenter)
+  # linked from FSDK, not just --version. Intl.Segmenter segfaults under
+  # small-icu (nodejs/node#51752).
+  args: ["-e", "const assert=require('assert');require('crypto').createHash('sha256');require('zlib').gzipSync('x');assert.strictEqual(new Intl.DateTimeFormat('de',{month:'long'}).format(9e8),'Januar');assert.strictEqual([...new Intl.Segmenter().segment('e\\u0301')].length,1);console.log(new Intl.DateTimeFormat('en',{timeZone:'UTC'}).format(0),process.version)"]
 stack:
   depends:
     - base/base-stack.bst

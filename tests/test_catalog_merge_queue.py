@@ -9,22 +9,28 @@ import unittest
 import yaml
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/build.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+BUILD_WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/build.yml"
 
 
-def enabled(condition, event, any_oci=True, printing=True, matrix_any_oci=True):
+def enabled(condition, event, any_oci=True, printing=True, matrix_any_oci=True,
+            matrix_result="success", release_only=False, ref="refs/heads/main"):
     """Evaluate the workflow's simple event and changed-target conditions."""
-    expression = condition.replace("always()", "True")
+    expression = condition.replace("always()", "True").replace("!cancelled()", "True")
     values = {
         "github.event_name": event,
+        "github.ref": ref,
+        "github.event.inputs.release_only": str(release_only).lower(),
         "needs.changed-targets.outputs.any_oci": str(any_oci).lower(),
         "needs.changed-targets.outputs.printing": str(printing).lower(),
         "needs.matrix.outputs.any_oci": str(matrix_any_oci).lower(),
+        "needs.matrix.result": matrix_result,
+        "needs.oci-images.result": "success" if matrix_any_oci else "skipped",
     }
     for name, value in values.items():
         expression = expression.replace(name, repr(value))
     expression = expression.replace("&&", " and ").replace("||", " or ")
-    if not re.fullmatch(r"[\w\s'()=!]+", expression):
+    if not re.fullmatch(r"[\w\s'()=!/]+", expression):
         raise ValueError(f"Unsupported job condition: {condition}")
     return eval(expression, {"__builtins__": {}}, {})
 
@@ -34,34 +40,57 @@ class MergeQueueTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = yaml.safe_load(WORKFLOW.read_text())
         cls.jobs = cls.workflow["jobs"]
+        cls.build_workflow = yaml.safe_load(BUILD_WORKFLOW.read_text())
+        cls.build_jobs = cls.build_workflow["jobs"]
 
-    def active_jobs(self, event, **kwargs):
-        return {name for name, job in self.jobs.items()
+    def active_jobs(self, event, jobs=None, **kwargs):
+        return {name for name, job in (jobs or self.jobs).items()
                 if enabled(job.get("if", "True"), event, **kwargs)}
 
     def test_queue_runs_only_required_checks(self):
         # PyYAML's YAML 1.1 parser interprets the unquoted `on` key as True.
         self.assertIn("merge_group", self.workflow[True])
-        self.assertEqual({"validate", "changed-targets", "pr-builds"},
-                         self.active_jobs("merge_group"))
+        self.assertEqual(
+            {"actionlint", "zizmor", "image-catalog", "skill-catalog",
+             "validate", "changed-targets", "pr-builds"},
+            self.active_jobs("merge_group"),
+        )
 
     def test_existing_event_job_selection(self):
-        self.assertEqual({"validate", "changed-targets", "pr-build-oci",
-                          "pr-build-printing", "pr-builds"},
+        base_pr = {"actionlint", "zizmor", "image-catalog", "skill-catalog",
+                   "validate-renovate", "validate", "changed-targets", "pr-builds"}
+        self.assertEqual(base_pr | {"pr-build-oci", "pr-build-printing"},
                          self.active_jobs("pull_request"))
-        self.assertEqual({"validate", "changed-targets", "pr-builds"},
+        self.assertEqual(base_pr,
                          self.active_jobs("pull_request", any_oci=False,
                                           printing=False))
-        self.assertEqual({"validate", "changed-targets", "pr-build-printing", "pr-builds"},
+        self.assertEqual(base_pr | {"pr-build-printing"},
                          self.active_jobs("pull_request", any_oci=False,
                                           printing=True))
-        for event in ("push", "repository_dispatch", "workflow_dispatch"):
-            with self.subTest(event=event):
-                self.assertEqual({"matrix", "oci-images", "summary"},
-                                 self.active_jobs(event))
-                self.assertEqual({"matrix", "summary"},
-                                 self.active_jobs(event, matrix_any_oci=False))
-        self.assertEqual(set(), self.active_jobs("unexpected_event"))
+
+        # build.yml is publish-only: no pull_request or merge_group triggers.
+        self.assertNotIn("pull_request", self.build_workflow[True])
+        self.assertNotIn("merge_group", self.build_workflow[True])
+        self.assertEqual({"matrix", "oci-images", "release", "summary"},
+                         self.active_jobs("push", jobs=self.build_jobs))
+        self.assertEqual({"matrix", "release", "summary"},
+                         self.active_jobs("push", jobs=self.build_jobs,
+                                          matrix_any_oci=False))
+        self.assertNotIn("release",
+                         self.active_jobs("push", jobs=self.build_jobs,
+                                          matrix_any_oci=False,
+                                          matrix_result="failure"))
+        self.assertEqual({"matrix", "oci-images", "summary"},
+                         self.active_jobs("repository_dispatch", jobs=self.build_jobs))
+        self.assertEqual({"matrix", "oci-images", "release", "summary"},
+                         self.active_jobs("workflow_dispatch", jobs=self.build_jobs))
+        self.assertEqual({"release", "summary"},
+                         self.active_jobs("workflow_dispatch", jobs=self.build_jobs,
+                                          release_only=True, matrix_any_oci=False))
+        self.assertEqual({"actionlint", "zizmor", "image-catalog", "skill-catalog"},
+                         self.active_jobs("unexpected_event"))
+        self.assertEqual({"matrix", "oci-images", "summary"},
+                         self.active_jobs("unexpected_event", jobs=self.build_jobs))
 
     def test_pr_builds_aggregate_dependency_results(self):
         job = self.jobs["pr-builds"]
