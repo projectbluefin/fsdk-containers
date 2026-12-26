@@ -50,14 +50,11 @@ If the image needs something the record cannot express, that is a gap in
 gets it for free — do not work around it with a bespoke element.
 
 `image_paths` must also cover local elements reachable through the new image's
-`stack.depends`, including transitive dependencies. For example, `review-runtime`
-depends on `node/node-stack.bst`, which depends on `node/node.bst`, so its paths
-include `elements/node/`; otherwise a node change selects no `review-runtime`
-build in `just changed-targets`. The one exemption is `elements/base/`: every image
-depends on it, and changes there select the `base` canary. Any other published
-image's stack you depend on (e.g. `lab-runner` → `skopeo/skopeo-stack.bst`) needs
-its directory listed too; otherwise a change there builds only the owning image.
-Junction changes are covered by `shared_paths`.
+`stack.depends`, including transitive dependencies. For example, `lab-runner`
+depends on `skopeo/skopeo-stack.bst`, so its paths include `elements/skopeo/`;
+otherwise a change there builds only the owning image. The one exemption is
+`elements/base/`: every image depends on it, and changes there select the `base`
+canary. Junction changes are covered by `shared_paths`.
 
 Layered children also own the exact paths `elements/oci/base.bst` and
 `catalog/base.yaml`: both can change their generated OCI parent dependency.
@@ -125,10 +122,10 @@ depending on a spike element from an existing image's stack, makes those files
 reachable; leave them in `SPIKE_ELEMENTS` and the gate goes red.
 
 Graduation is per *file*, not per directory. A spike directory can graduate
-partway: `review-runtime` depends on `node/node-stack.bst`, so that file and
-`node/node.bst` left the registry first, while `node/node-runtime.bst` stayed
-registered until the standalone `node` image wired it in. Remove exactly the
-files your change wired in.
+partway: the former `review-runtime` image depended on `node/node-stack.bst`, so
+that file and `node/node.bst` left the registry first, while
+`node/node-runtime.bst` stayed registered until the standalone `node` image
+wired it in. Remove exactly the files your change wired in.
 
 If you add a publication lane that is not an OCI image in `targets.json`, add
 its root element to the hardcoded root set in that module's `setUpClass`.

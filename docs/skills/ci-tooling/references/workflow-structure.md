@@ -72,9 +72,9 @@ Adding a workflow means adding its row in the same change.
 | `publish-smoke` (`oci-images.yml`) | after `manifest` succeeds | native-runner pull of each architecture digest resolved from the manifest index, OCI-config smoke execution, anchored Cosign signature verification, and SBOM referrer discovery |
 | `summary` (`build.yml`) | `always()`, not on `pull_request` | queries the Jobs API for the run and renders a target/status/duration table to the step summary |
 
-Cold x86_64 builds of `node` and `review-runtime` share the expensive Node
-compile. Their OCI build jobs allow 330 minutes, below GitHub's six-hour
-limit; other image/architecture jobs retain 180 minutes.
+Cold x86_64 builds of `node` run an expensive Node compile. Its OCI build job
+allows 330 minutes, below GitHub's six-hour limit; other image/architecture jobs
+retain 180 minutes.
 
 The **canonical manifest** for the OCI image lane is `elements/targets.json`
 (`oci_images` list). Adding a package means adding one entry there —

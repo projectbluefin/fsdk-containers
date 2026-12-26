@@ -319,7 +319,7 @@ compiled from scratch in every run. Measured (runs 37962030576, 37401968758, 372
 
 | Element | Job | x86_64 | aarch64 |
 |---|---|---|---|
-| `node/node.bst` | `review-runtime` | 97-127 min | 86 min |
+| `node/node.bst` | `node` (measured on retired `review-runtime`) | 97-127 min | 86 min |
 
 **Main runs are never cancelled.** `build.yml`, `oci-images.yml` and
 `printing-base.yml` set `cancel-in-progress` only for pull requests / non-main

@@ -8,7 +8,6 @@
     "python",
     "buildah",
     "qemu-img",
-    "review-runtime",
     "node",
     "nfs-ganesha"
   ],
@@ -22,7 +21,6 @@
     "python": ["elements/oci/python.bst", "elements/python/", "catalog/python.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "buildah": ["elements/oci/buildah.bst", "elements/buildah/", "catalog/buildah.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "qemu-img": ["elements/oci/qemu-img.bst", "elements/qemu-img/", "catalog/qemu-img.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
-    "review-runtime": ["elements/oci/review-runtime.bst", "elements/review-runtime/", "catalog/review-runtime.yaml", "elements/node/", "elements/oci/base.bst", "catalog/base.yaml"],
     "node": ["elements/oci/node.bst", "elements/node/", "catalog/node.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "nfs-ganesha": ["elements/oci/nfs-ganesha.bst", "elements/nfs-ganesha/", "catalog/nfs-ganesha.yaml", "elements/oci/base.bst", "catalog/base.yaml"]
   },
