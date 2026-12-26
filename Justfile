@@ -666,7 +666,7 @@ verify:
         fi
         echo "OK: helm, swtpm, swtpm_setup execute"
 
-        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "case \$(uname -m) in x86_64) qemu-system-x86_64 --version >/dev/null && qemu-system-x86_64 -tpmdev help | grep -q emulator && test -s /usr/share/ovmf/OVMF_CODE.fd && test -s /usr/share/ovmf/OVMF_VARS.fd ;; aarch64) qemu-system-aarch64 --version >/dev/null && qemu-system-aarch64 -tpmdev help | grep -q emulator && test -s /usr/share/ovmf/QEMU_EFI.fd && test -s /usr/share/ovmf/QEMU_VARS.fd ;; *) exit 1 ;; esac" >/dev/null; then
+        if ! {{sudo_cmd}} podman run --rm --passwd=false "$REF" -c "case \$(uname -m) in x86_64) qemu-system-x86_64 --version >/dev/null && qemu-system-x86_64 -tpmdev help 2>&1 | grep -q emulator && test -s /usr/share/ovmf/OVMF_CODE.fd && test -s /usr/share/ovmf/OVMF_VARS.fd ;; aarch64) qemu-system-aarch64 --version >/dev/null && qemu-system-aarch64 -tpmdev help 2>&1 | grep -q emulator && test -s /usr/share/ovmf/QEMU_EFI.fd && test -s /usr/share/ovmf/QEMU_VARS.fd ;; *) exit 1 ;; esac" >/dev/null; then
             echo "FAIL: lab-runner headless QEMU, TPM backend, or OVMF firmware check failed"; exit 1
         fi
         echo "OK: headless QEMU (with TPM emulator backend) and OVMF firmware present"
