@@ -236,12 +236,13 @@ automerged; upstream software is not.
 
 ## Known gap
 
-`bst2_image` in the `Justfile` is pinned by digest (`:tag@sha256:...`); the commit-SHA
+`bst2_image` in `just/bst.just` is pinned by digest (`:tag@sha256:...`); the commit-SHA
 tag (`.../bst2:64eb0b49...`) is kept only for readability. A `BST2_IMAGE` environment
-override is allowed for builder testing, but the Justfile rejects it unless it also
+override is allowed for builder testing, but `_check-bst2-image` rejects it unless it also
 ends in an immutable `@sha256:<64 lowercase hex>` digest. Renovate cannot order SHA
 tags, so the reference is **not** tracked automatically. When bumping the tag by hand,
-refresh the digest alongside it:
+refresh the digest alongside it. Keep the pin and wrapper together so changes to
+this file select both the base canary and the printing PR build:
 
 ```bash
 skopeo inspect --format '{{.Digest}}' docker://registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:<new-tag>

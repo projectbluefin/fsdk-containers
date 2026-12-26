@@ -351,6 +351,7 @@ class PathOwnershipTests(unittest.TestCase):
         for path in (
             "elements/targets.json",
             "Justfile",
+            "just/bst.just",
             "scripts/catalog.py",
             "scripts/generate_image_elements.py",
             "catalog/schema.json",
@@ -368,6 +369,10 @@ class PathOwnershipTests(unittest.TestCase):
             "canary_image is not a published image, so a shared-path change "
             "would select a target that cannot be built",
         )
+
+    def test_printing_paths_cover_the_shared_builder(self):
+        """A change to the builder pin or wrapper must test-build printing."""
+        self.assertIn("just/bst.just", TARGETS["printing_paths"])
 
     def test_printing_paths_cover_every_reachable_printing_element_and_asset(self):
         """Every element, local file, include, and patch reachable from the
