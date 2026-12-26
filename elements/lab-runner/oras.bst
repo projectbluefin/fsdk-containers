@@ -10,7 +10,7 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-releases depName=oras-project/oras
-  oras_version: 1.3.6
+  oras_version: 1.5.0
 
 sources:
 - kind: remote
