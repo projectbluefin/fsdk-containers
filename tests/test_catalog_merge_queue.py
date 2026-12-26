@@ -14,7 +14,7 @@ BUILD_WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/build.
 
 
 def enabled(condition, event, any_oci=True, printing=True, matrix_any_oci=True,
-            release_only=False, ref="refs/heads/main"):
+            matrix_result="success", release_only=False, ref="refs/heads/main"):
     """Evaluate the workflow's simple event and changed-target conditions."""
     expression = condition.replace("always()", "True").replace("!cancelled()", "True")
     values = {
@@ -24,6 +24,7 @@ def enabled(condition, event, any_oci=True, printing=True, matrix_any_oci=True,
         "needs.changed-targets.outputs.any_oci": str(any_oci).lower(),
         "needs.changed-targets.outputs.printing": str(printing).lower(),
         "needs.matrix.outputs.any_oci": str(matrix_any_oci).lower(),
+        "needs.matrix.result": matrix_result,
         "needs.oci-images.result": "success" if matrix_any_oci else "skipped",
     }
     for name, value in values.items():
@@ -75,6 +76,10 @@ class MergeQueueTests(unittest.TestCase):
         self.assertEqual({"matrix", "release", "summary"},
                          self.active_jobs("push", jobs=self.build_jobs,
                                           matrix_any_oci=False))
+        self.assertNotIn("release",
+                         self.active_jobs("push", jobs=self.build_jobs,
+                                          matrix_any_oci=False,
+                                          matrix_result="failure"))
         self.assertEqual({"matrix", "oci-images", "summary"},
                          self.active_jobs("repository_dispatch", jobs=self.build_jobs))
         self.assertEqual({"matrix", "oci-images", "release", "summary"},

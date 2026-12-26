@@ -130,11 +130,12 @@ jobs:
   # runtime layers, machine images, and sysexts alongside component version diffs,
   # a grouped git-cliff changelog, and a machine-readable release-manifest.json.
   release:
-    needs: [oci-images]
+    needs: [matrix, oci-images]
     if: >-
       !cancelled() && (
         (github.event_name == 'push' &&
          github.ref == 'refs/heads/main' &&
+         needs.matrix.result == 'success' &&
          (needs.oci-images.result == 'success' || needs.oci-images.result == 'skipped')) ||
         (github.event_name == 'workflow_dispatch' &&
          (github.event.inputs.release_only == 'true' || needs.oci-images.result == 'success'))

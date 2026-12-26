@@ -219,4 +219,9 @@ jobs:
           git add 'elements/*.bst' 'elements/**/*.bst'
           git commit -m 'chore(deps): refresh BuildStream source refs'
 
-          scripts/git-push-token.sh "${REPOSITORY}" "${BRANCH}"
+          # Inline on purpose: the checkout is the PR head, so a script from it
+          # must never receive the app token.
+          BASIC=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)
+          echo "::add-mask::${BASIC}"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${BASIC}" \
+            push "https://github.com/${REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
