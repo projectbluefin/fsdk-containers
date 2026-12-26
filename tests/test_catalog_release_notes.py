@@ -11,8 +11,11 @@ import tempfile
 import tomllib
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "generate_release_notes.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 
 SPEC = importlib.util.spec_from_file_location("generate_release_notes", SCRIPT)
 assert SPEC and SPEC.loader
@@ -22,6 +25,19 @@ SPEC.loader.exec_module(MOD)
 
 
 class ReleaseNotesTests(unittest.TestCase):
+    def test_dry_run_dispatch_does_not_publish(self):
+        # github.event.inputs values are strings; GitHub casts 'true' to NaN
+        # when comparing with a boolean, so `!= true` never stops a dry run.
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        publish = [
+            step for step in workflow["jobs"]["release"]["steps"]
+            if "gh release create" in step.get("run", "")
+        ]
+        self.assertEqual(len(publish), 1)
+        self.assertRegex(
+            publish[0]["if"], r"&&\s*github\.event\.inputs\.dry_run != 'true'\s*$"
+        )
+
     def test_parse_fsdk_pin(self):
         text = "kind: git_repo\nsources:\n  - ref: freedesktop-sdk-26.08.6-0-gabcdef123456\n"
         self.assertEqual(
