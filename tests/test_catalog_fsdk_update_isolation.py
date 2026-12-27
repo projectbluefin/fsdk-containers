@@ -1,0 +1,142 @@
+"""auto-update-fsdk.yml must keep the Mergeraptor key away from BuildStream.
+
+A job's runner can hold every secret the job names, whatever step names it, so
+the job that runs BuildStream must name none, and the job that holds the key
+must accept only a well-formed junction ref (#765).
+"""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "auto-update-fsdk.yml"
+JUNCTION = "elements/freedesktop-sdk.bst"
+NEW_REF = "freedesktop-sdk-99.08.1-0-g" + "a" * 40
+
+
+def _jobs():
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"]
+
+
+def _step(job, name):
+    (step,) = [s for s in _jobs()[job]["steps"] if s.get("name") == name]
+    return step
+
+
+class JobIsolation(unittest.TestCase):
+    def test_only_push_names_secrets(self):
+        holders = {n for n, job in _jobs().items() if "secrets." in yaml.dump(job)}
+        self.assertEqual(holders, {"push"})
+
+    def test_only_track_runs_buildstream(self):
+        runners = {
+            name
+            for name, job in _jobs().items()
+            if any(
+                line.strip().startswith(("just ", "bst "))
+                for step in job["steps"]
+                for line in step.get("run", "").splitlines()
+            )
+        }
+        self.assertEqual(runners, {"track"})
+
+    def test_ref_is_checked_before_the_token_exists(self):
+        names = [s.get("name") for s in _jobs()["push"]["steps"]]
+        self.assertLess(
+            names.index("Apply new ref"), names.index("Get mergeraptor token")
+        )
+
+
+class RefHandoff(unittest.TestCase):
+    """Run the workflow's own shell against a throwaway copy of the junction."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "repo"
+        self.output = Path(tmp.name) / "output"
+        self.output.touch()
+        (self.repo / "elements").mkdir(parents=True)
+        self.junction = self.repo / JUNCTION
+        shutil.copy(ROOT / JUNCTION, self.junction)
+        self.original = self.junction.read_text()
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git(
+            "-c", "user.name=t", "-c", "user.email=t@example.com",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "base",
+        )
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True)
+
+    def run_step(self, job, name, **env):
+        return subprocess.run(
+            ["bash", "-e", "-c", _step(job, name)["run"]],
+            cwd=self.repo,
+            env={**os.environ, "GITHUB_OUTPUT": str(self.output), **env},
+            capture_output=True,
+            text=True,
+        )
+
+    def bumped(self):
+        return "".join(
+            f"  ref: {NEW_REF}\n" if line.startswith("  ref: ") else line
+            for line in self.original.splitlines(keepends=True)
+        )
+
+    def test_track_reports_no_change(self):
+        result = self.run_step("track", "Check for updates")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.output.read_text(), "changes=false\n")
+
+    def test_new_ref_survives_the_handoff(self):
+        self.junction.write_text(self.bumped())
+        result = self.run_step("track", "Check for updates")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.output.read_text(), f"changes=true\nref={NEW_REF}\n")
+
+        self.git("reset", "-q", "--hard")
+        result = self.run_step("push", "Apply new ref", REF=NEW_REF)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.junction.read_text(), self.bumped())
+
+    def test_track_refuses_edits_beyond_the_ref(self):
+        self.junction.write_text(self.bumped() + "# extra\n")
+        result = self.run_step("track", "Check for updates")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("more than the junction ref", result.stderr)
+
+    def test_push_accepts_the_ref_formats_upstream_has_used(self):
+        for release in ("26.08.6", "26.08beta.3", "26.08rc.1"):
+            with self.subTest(release=release):
+                self.git("reset", "-q", "--hard")
+                ref = f"freedesktop-sdk-{release}-0-g{'b' * 40}"
+                result = self.run_step("push", "Apply new ref", REF=ref)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_push_refuses_malformed_refs(self):
+        for ref in (
+            "",
+            "main",
+            NEW_REF[:-1],
+            NEW_REF + "/;s/junction/evil/",
+            NEW_REF + "\nevil: true",
+            "evil: true\n" + NEW_REF,
+        ):
+            with self.subTest(ref=ref):
+                result = self.run_step("push", "Apply new ref", REF=ref)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("not a freedesktop-sdk ref", result.stderr)
+                self.assertEqual(self.junction.read_text(), self.original)
+
+
+if __name__ == "__main__":
+    unittest.main()
