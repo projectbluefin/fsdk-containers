@@ -68,9 +68,9 @@ Perl reaches an image only as `components/git.bst`'s dependency. Git 2.55 does
 clone, fetch, diff, log, `add -i`/`-p`, rebase and submodule in C, so
 `include/slim-git.yml` removes perl and only the porcelain that is written in
 perl or calls it. Any image that ships git adds `slim-git.yml` to
-`slim.includes`. The retired `review-runtime` smoke test originally proved it
-by committing, cloning, diffs, and logs with git (today `lab-runner` consumes
-`slim-git.yml`). One trap: `git clone <local path>` runs
+`slim.includes`. Today `lab-runner` consumes `slim-git.yml`, and its
+`shell_probe` verifies `/usr/bin/perl` and `/usr/lib/perl5` are absent while
+running `git init`/`commit`/`diff`/`log` in a temp dir. One trap: `git clone <local path>` runs
 `git-upload-pack` through `/bin/sh`, so in a distroless image it fails even
 with perl present. HTTPS clones work, and the smoke test clones a local repo
 through a bundle instead.
@@ -85,8 +85,9 @@ Fedora's small-icu node 22, ICU 78.2). That is a hard crash on a standard
 ECMA-402 API that terminal-width libraries call. The configure default
 (`full-icu`) builds offline from the tarball's `deps/icu-small`, which holds the
 full data, but it embeds the same ~32 MB in `node` and loses FSDK's ICU patching.
-`catalog/node.yaml`'s smoke test exercises `Intl.DateTimeFormat`, and switching
-to small-icu would break `Intl.Segmenter` (`nodejs/node#51752`).
+`catalog/node.yaml`'s smoke test exercises `Intl.DateTimeFormat('de', ...)` and
+`Intl.Segmenter()` so a switch to small-icu fails `just verify`
+(`nodejs/node#51752`).
 
 ## Where recipes live
 
