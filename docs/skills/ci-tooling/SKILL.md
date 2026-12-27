@@ -141,6 +141,16 @@ does (`permission-contents: write` to push a branch or send a
 a PR). The `Audit GitHub Actions` check (zizmor, `github-app` audit) fails a
 mint with no `permission-*` input.
 
+#### Never name the app key in a job that runs PR code
+
+Minting the token late in a job does not protect the key. GitHub can hand a
+runner every secret its job names when the job starts, and PR code can read the
+runner's memory or leave a process behind for later steps. Split the work: one
+job runs the PR code and names no secret, then a second job on a fresh runner
+holds the key and takes the result as data (an artifact it validates, never a
+script it runs). `refresh-bst-refs.yml` is the reference, and
+`tests/test_catalog_refresh_refs_isolation.py` guards it (#762).
+
 #### Forked repositories — pass `owner:` or the mint 404s
 
 In a **fork**, that same resolution returns
@@ -446,6 +456,7 @@ If `validate` or `verify` show the same intermittent failure, retry the fetch ex
 - A new action not already pinned in `.github/workflows/` — check upstream first and resolve the release tag to its commit SHA yourself
 - A publish, sign, or release step reachable from a `pull_request` event
 - An automated push, PR, or dispatch using `secrets.GITHUB_TOKEN` instead of a Mergeraptor token
+- A `secrets.*` reference in a job that also runs code from a PR branch, even in a later step
 - A `create-github-app-token` step in a **forked** repo with no `owner:` — the mint 404s on the per-repository installation lookup, and 404 is not retried
 - A new image added to `oci_images` without a matching `image_paths` entry — its PRs would build nothing
 - A change that multiplies jobs per image — check it against the 60-job org-wide budget first
