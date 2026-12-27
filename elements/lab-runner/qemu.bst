@@ -4,7 +4,7 @@ description: Compile headless KVM+slirp QEMU system emulator and qemu-img for la
 sources:
 - kind: tar
   url: https://download.qemu.org/qemu-%{qemu_version}.tar.xz
-  ref: 2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458
+  ref: baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
