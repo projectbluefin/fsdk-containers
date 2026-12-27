@@ -5,6 +5,7 @@ export_description: Minimal distroless PostgreSQL server built on freedesktop-sd
 keywords: distroless,freedesktop-sdk,bluefin,postgres,postgresql
 entrypoint: ["/usr/bin/postgres", "-D", "/var/lib/postgresql/data"]
 smoke:
+  entrypoint_override: ["/usr/bin/postgres"]
   args: ["--version"]
 stack:
   depends:
