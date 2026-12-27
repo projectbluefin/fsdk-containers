@@ -144,7 +144,7 @@ jobs:
       contents: read
     # v1 is a moving tag in projectbluefin/actions; Renovate keeps this pin current.
     # Without this, every PR fails the audit from each v1 move until Renovate's next run.
-    uses: projectbluefin/actions/.github/workflows/reusable-validate-renovate.yml@92445db63e79c0251cb9b8d299916248b2398450 # v1 # zizmor: ignore[ref-version-mismatch]
+    uses: projectbluefin/actions/.github/workflows/reusable-validate-renovate.yml@5a7cb5789db482f0992a9b65cabd62ebd207ca1e # v1 # zizmor: ignore[ref-version-mismatch]
 
   validate:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
