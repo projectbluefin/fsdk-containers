@@ -36,7 +36,7 @@ Sourced from `elements/lab-runner/lab-runner-stack.bst`:
 | curl, git, jq, python3 (+pyyaml), openssh | FSDK components | — |
 | diffutils (`diff`, `cmp`, `diff3`), file, findutils (`find`, `xargs`), gawk, gzip, less, patch, procps, tar, which | FSDK components | standard-userland gate (all named commands); gzip additionally via a real `.tar.gz` round trip (#74) |
 | shellcheck, hadolint, actionlint | `lab-runner/*.bst` | linter-suite gate (all three execute) |
-| argo, just, kubectl | `lab-runner/*.bst` | CLI-contract gate (`--entrypoint` execution) |
+| argo, just, kubectl, virtctl | `lab-runner/*.bst` | CLI-contract gate (`--entrypoint` execution) |
 | yq | `lab-runner/yq.bst` | — |
 | nginx | `lab-runner/nginx.bst` | — |
 | zstd | `freedesktop-sdk.bst:components/zstd.bst` | `zstd` compress/decompress round-trip |

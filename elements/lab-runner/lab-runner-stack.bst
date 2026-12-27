@@ -63,5 +63,6 @@ depends:
   - lab-runner/argo.bst
   - lab-runner/just.bst
   - lab-runner/kubectl.bst
+  - lab-runner/virtctl.bst
   - lab-runner/nginx.bst
   - skopeo/skopeo-stack.bst
