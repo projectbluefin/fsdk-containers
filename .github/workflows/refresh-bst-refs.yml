@@ -217,6 +217,8 @@ jobs:
           git config user.name 'mergeraptor[bot]'
           git config user.email '${{ secrets.MERGERAPTOR_APP_ID }}+mergeraptor[bot]@users.noreply.github.com'
           git add 'elements/*.bst' 'elements/**/*.bst'
+          # `just validate` ran PR code in this checkout; ignore any hook it left.
+          git config core.hooksPath /dev/null
           git commit -m 'chore(deps): refresh BuildStream source refs'
 
           # Inline on purpose: the checkout is the PR head, so a script from it
