@@ -141,15 +141,8 @@ does (`permission-contents: write` to push a branch or send a
 a PR). The `Audit GitHub Actions` check (zizmor, `github-app` audit) fails a
 mint with no `permission-*` input.
 
-#### Never name the app key in a job that runs PR code
-
-Minting the token late in a job does not protect the key. GitHub can hand a
-runner every secret its job names when the job starts, and PR code can read the
-runner's memory or leave a process behind for later steps. Split the work: one
-job runs the PR code and names no secret, then a second job on a fresh runner
-holds the key and takes the result as data (an artifact it validates, never a
-script it runs). `refresh-bst-refs.yml` is the reference, and
-`tests/test_catalog_refresh_refs_isolation.py` guards it (#762).
+Never name the app key in a job that runs PR code, even in a later step: see
+[workflow-structure.md](references/workflow-structure.md#never-name-the-app-key-in-a-job-that-runs-pr-code).
 
 #### Forked repositories — pass `owner:` or the mint 404s
 

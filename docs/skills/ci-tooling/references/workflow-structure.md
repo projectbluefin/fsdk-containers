@@ -305,6 +305,16 @@ opens them as a PR of their own and never merges them itself — its own merge
 would skip the hold these files carry. The hive's pin-only exception merges a
 pin-only update; anything else, a major included, waits for a person.
 
+#### Never name the app key in a job that runs PR code
+
+Minting the token late in a job does not protect the key. GitHub can hand a
+runner every secret its job names when the job starts, and PR code can read the
+runner's memory or leave a process behind for later steps. Split the work: one
+job runs the PR code and names no secret, then a second job on a fresh runner
+holds the key and takes the result as data (an artifact it validates, never a
+script it runs). `refresh-bst-refs.yml` is the reference, and
+`tests/test_catalog_refresh_refs_isolation.py` guards it (#762).
+
 ### Scanning a distroless image
 
 Do not add a rootfs vulnerability scanner. There is no RPM or dpkg database in
