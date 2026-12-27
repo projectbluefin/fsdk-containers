@@ -201,14 +201,43 @@ if os.environ.get('FAIL_SERVICE') == name:
 while True:
     time.sleep(0.1)
 '''
+        dbus_send_stub = r'''#!/usr/bin/env bash
+set -euo pipefail
+expected_addr="unix:path=$RUN/dbus/system_bus_socket"
+if [[ "${DBUS_SYSTEM_BUS_ADDRESS:-}" != "$expected_addr" ]]; then
+    printf 'unexpected DBUS_SYSTEM_BUS_ADDRESS=%s\n' "${DBUS_SYSTEM_BUS_ADDRESS:-}" >&2
+    exit 2
+fi
+if [[ $# -ne 5 || "$1" != --system || "$2" != --print-reply \
+    || "$3" != --dest=org.freedesktop.Avahi || "$4" != / \
+    || "$5" != org.freedesktop.Avahi.Server.GetAPIVersion ]]; then
+    printf 'unexpected dbus-send args: %s\n' "$*" >&2
+    exit 2
+fi
+probes_file="$RUN/dbus-send.probes"
+probes=0
+[[ -f "$probes_file" ]] && read -r probes < "$probes_file"
+probes=$((probes + 1))
+printf '%s\n' "$probes" > "$probes_file"
+case "${AVAHI_BUS:-ready}" in
+    ready) exit 0 ;;
+    never) exit 1 ;;
+    *) ((probes > AVAHI_BUS)) ;;
+esac
+'''
         cases = [(name, status, None) for name in ("dbus-daemon", "avahi-daemon", "app") for status in (0, 7)]
         cases += [(None, 143, sig) for sig in (signal.SIGTERM, signal.SIGINT)]
         cases += [(name, 1, None) for name in ("no-dbus", "no-avahi")]
-        cases = [(*case, False) for case in cases]
+        cases = [(*case, False, "ready") for case in cases]
         # Restart after a kill: the app must still be the one that ends the run.
-        cases += [("app", 7, None, True)]
-        for name, expected, sig, leftovers in cases:
-            with self.subTest(service=name, status=expected, signal=sig, leftovers=leftovers), \
+        cases += [("app", 7, None, True, "ready")]
+        # Avahi answers on the system bus only after its PID file appears: a late
+        # reply still starts the app, while no reply aborts without starting it.
+        cases += [("app", 7, None, False, "3")]
+        cases += [("no-avahi-bus", 1, None, False, "never")]
+        for name, expected, sig, leftovers, avahi_bus in cases:
+            with self.subTest(service=name, status=expected, signal=sig,
+                              leftovers=leftovers, avahi_bus=avahi_bus), \
                     tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 if leftovers:
@@ -222,8 +251,12 @@ while True:
                     path = root / "bin" / command
                     path.write_text(stub)
                     path.chmod(0o755)
+                dbus_send = root / "bin" / "dbus-send"
+                dbus_send.write_text(dbus_send_stub)
+                dbus_send.chmod(0o755)
                 env = {"PATH": str(root / "bin") + ":" + os.environ["PATH"], "LIBRARY": str(LIBRARY),
-                       "RUN": tmp, "FAIL_SERVICE": name or "", "EXIT_CODE": str(expected)}
+                       "RUN": tmp, "FAIL_SERVICE": name or "", "EXIT_CODE": str(expected),
+                       "AVAHI_BUS": avahi_bus}
                 if name in ("no-dbus", "no-avahi"):
                     env["NO_READY"] = "dbus-daemon" if name == "no-dbus" else "avahi-daemon"
                 process = subprocess.Popen(
@@ -239,6 +272,14 @@ while True:
                         process.send_signal(sig)
                     _, stderr = process.communicate(timeout=8)
                     self.assertEqual(process.returncode, 1 if expected == 0 else expected, stderr)
+                    if name in ("no-dbus", "no-avahi", "no-avahi-bus"):
+                        self.assertFalse((root / "app.started").exists())
+                    elif avahi_bus == "3":
+                        self.assertTrue((root / "app.started").exists())
+                        self.assertEqual(int((root / "dbus-send.probes").read_text()), 4)
+                    if name == "no-avahi-bus":
+                        self.assertEqual(int((root / "dbus-send.probes").read_text()), 30)
+                        self.assertIn(b"Avahi did not answer on the system bus", stderr)
                     for record in root.glob("*.started"):
                         with self.assertRaises(ProcessLookupError):
                             os.kill(int(record.read_text()), 0)

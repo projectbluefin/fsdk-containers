@@ -154,7 +154,7 @@ printer_app_stop_countme() {
 # $1: runtime directory (normally /run); remaining args: application command.
 # Call last: owns the entrypoint's traps and exits with the first child's status.
 printer_app_supervise() {
-  local run="$1" attempt status
+  local run="$1" attempt status avahi_ready
   shift
   # EXIT on errexit can run after function-local variables have gone out of scope.
   printer_app_children=()
@@ -196,6 +196,23 @@ printer_app_supervise() {
     sleep 0.1
   done
   [[ -f "$run/avahi-daemon/pid" ]] || exit 1
+  # avahi-daemon writes its PID file before it answers on the system bus, and
+  # PAPPL registers DNS-SD once while starting without retrying. Wait until
+  # Avahi answers a call over $run/dbus so registrations are not lost.
+  avahi_ready=0
+  for ((attempt=0; attempt<30; attempt++)); do
+    if DBUS_SYSTEM_BUS_ADDRESS="unix:path=$run/dbus/system_bus_socket" \
+      dbus-send --system --print-reply --dest=org.freedesktop.Avahi / \
+        org.freedesktop.Avahi.Server.GetAPIVersion >/dev/null 2>&1; then
+      avahi_ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  if ((!avahi_ready)); then
+    printf 'Avahi did not answer on the system bus; DNS-SD advertisements would be missing\n' >&2
+    exit 1
+  fi
   "$@" &
   printer_app_children+=("$!")
   # Even a clean early exit means the appliance is no longer serving.

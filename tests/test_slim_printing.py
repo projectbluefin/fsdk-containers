@@ -53,6 +53,7 @@ _MATERIALISE = [
 KEEP = [
     "usr/libexec/printer-app/entrypoint-common.sh",
     "usr/libexec/printer-app/countme.py",
+    "usr/bin/dbus-send",
     "usr/bin/bash",
     "usr/bin/cat",
     "usr/bin/python3",
@@ -289,6 +290,16 @@ class GateFailsClosedTests(SlimPrintingFixture):
         result = run_in_layer(self.variables["slim-printing-gate-commands"], self.layer)
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"required path missing: {shared}", result.stderr)
+
+    def test_missing_dbus_send_fails_even_without_python(self):
+        run_in_layer(self.variables["slim-printing-commands"], self.layer)
+        shutil.rmtree(self.layer / "usr/lib/python3.14")
+        (self.layer / "usr/bin/python3").unlink()
+        dbus_send = "usr/bin/dbus-send"
+        (self.layer / dbus_send).unlink()
+        result = run_in_layer(self.variables["slim-printing-gate-commands"], self.layer)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"required path missing: {dbus_send}", result.stderr)
 
     def test_python_keep_checks_only_apply_when_python_is_staged(self):
         """gutenprint-printer-app stages no python3; the gate must not demand

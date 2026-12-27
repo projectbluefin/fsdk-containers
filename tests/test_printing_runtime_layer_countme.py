@@ -221,13 +221,15 @@ class CountmeTests(unittest.TestCase):
                     "    listener.bind(str(run / 'dbus/system_bus_socket'))\n"
                     "elif name == 'avahi-daemon':\n"
                     "    (run / 'avahi-daemon/pid').write_text(str(os.getpid()))\n"
+                    "elif name == 'dbus-send':\n"
+                    "    sys.exit(0)\n"
                     "else:\n"
                     "    time.sleep(0.3)\n"
                     "    sys.exit(37)\n"
                     "time.sleep(60)\n"
                 )
                 daemon.chmod(0o755)
-                for name in ("dbus-daemon", "avahi-daemon", "printer"):
+                for name in ("dbus-daemon", "avahi-daemon", "dbus-send", "printer"):
                     (binary / name).symlink_to(daemon)
                 env = dict(os.environ, PATH=f"{binary}:{os.environ['PATH']}", RUN=str(run),
                            STATE=str(state), LIBRARY=str(LIBRARY), PIDFILE=str(work / "pid"),
