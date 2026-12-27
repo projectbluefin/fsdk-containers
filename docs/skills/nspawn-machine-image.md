@@ -172,7 +172,8 @@ so deterministic build failures are not hidden behind repeated builds.
 
 The PR paths filter covers brew sources and shared build inputs: the base stack,
 FSDK and GNOME/plugin junctions, `include/**`, `patches/**`, `project.conf`,
-Justfile, and the workflow itself. Include the authenticated source plugin,
+`just/brew.just`, the shared builder pin and wrapper (`just/bst.just`), and the
+workflow itself. Include the authenticated source plugin,
 verification script, source/seed tests and boot script too. Directory patterns
 must use `/**`; unrelated OCI-only edits should skip this heavy build. Smoke-test
 matching and non-matching paths against the actual filter rather than pinning

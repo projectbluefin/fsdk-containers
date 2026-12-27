@@ -25,6 +25,7 @@ on:
       - 'patches/**'
       - 'project.conf'
       - 'just/brew.just'
+      - 'just/bst.just'
       - '.github/workflows/brew-nspawn.yml'
       - '.github/actions/apt-update/**'
   pull_request:
@@ -44,6 +45,7 @@ on:
       - 'patches/**'
       - 'project.conf'
       - 'just/brew.just'
+      - 'just/bst.just'
       - '.github/workflows/brew-nspawn.yml'
       - '.github/actions/apt-update/**'
 

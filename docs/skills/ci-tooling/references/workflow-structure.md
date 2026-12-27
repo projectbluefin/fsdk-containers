@@ -190,7 +190,7 @@ jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-wor
 inspection for relevant PRs, plus two-architecture artifact and offline boot
 checks weekly/on demand. Its paths filter covers brew sources, the base stack,
 junctions, plugins, includes, patches, verification scripts/tests, project
-configuration, Justfile, and workflow; unrelated OCI-only edits skip it.
+configuration, `just/brew.just`, `just/bst.just`, and workflow; unrelated OCI-only edits skip it.
 Artifact inspection does not need a systemd host; the boot check requires
 systemd/root. See [nspawn-machine-image](../../nspawn-machine-image.md) for filter
 maintenance.
