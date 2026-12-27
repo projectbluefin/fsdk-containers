@@ -30,7 +30,7 @@ Supporting workflows, none of which touch publication:
 | `ghcr-cleanup.yml` | weekly, dispatch | prunes untagged manifests for this repo's packages only, keeps the newest 5 tagged `printing-base-devel` bundles per arch, deletes `printing-runtime-layer` run-/test- tags older than 14 days (key tags are kept), and removes bare `:latest` tags (dry-run on schedule; real delete only via `workflow_dispatch` with `dry_run` unchecked) |
 | `ci-alert.yml` | completed `Build images`, `Printing base bundle` or `Printing runtime layer` push or schedule run on `main` | on failure reopens that workflow's CI alert issue listing `failure`/`cancelled`/`timed_out` jobs (excluding `skipped` jobs); ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
 | `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch (pushes via `scripts/git-push-token.sh`) |
-| `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst`, `workflow_dispatch` (same-repo PR number) | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch with an inline masked push (never a script from the PR checkout). The only workflow here that writes to a branch |
+| `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst`, `workflow_dispatch` (same-repo PR number) | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch with an inline masked push (never a script from the PR checkout). Three jobs: `resolve`, `track` (runs PR code, names no secret) and `push` (fresh runner, holds the app key, applies the refs as a patch and refuses anything but edits to existing elements). The only workflow here that writes to a branch |
 | `brew-nspawn.yml` | relevant brew/shared-input PRs, weekly, dispatch | PR source/seed behavioral tests and native artifact inspection; native x86_64/aarch64 `just verify-brew-boot` (both formats and offline user scopes) weekly/on demand |
 | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, four-hour reconciliation at minute 17, Sunday 03:17 UTC label sync, dispatch, repository-config push | Prow slash commands (`/kind`, `/area`, `/hold`, `/lgtm`, `/approve`, `/triage`, `/priority`), reviewers/approvers from `OWNERS`, and label sync; `lgtm` on events, `sweep lgtm` on reconciliation |
 
@@ -304,6 +304,16 @@ the `publishing-workflows-` branch prefix and `automerge: false`. Renovate
 opens them as a PR of their own and never merges them itself — its own merge
 would skip the hold these files carry. The hive's pin-only exception merges a
 pin-only update; anything else, a major included, waits for a person.
+
+#### Never name the app key in a job that runs PR code
+
+Minting the token late in a job does not protect the key. GitHub can hand a
+runner every secret its job names when the job starts, and PR code can read the
+runner's memory or leave a process behind for later steps. Split the work: one
+job runs the PR code and names no secret, then a second job on a fresh runner
+holds the key and takes the result as data (an artifact it validates, never a
+script it runs). `refresh-bst-refs.yml` is the reference, and
+`tests/test_catalog_refresh_refs_isolation.py` guards it (#762).
 
 ### Scanning a distroless image
 
