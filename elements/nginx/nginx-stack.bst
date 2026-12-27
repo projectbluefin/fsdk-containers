@@ -1,16 +1,10 @@
-kind: stack
-description: |
-  Nginx runtime stack: base distroless runtime (glibc, CA certs, tzdata)
-  plus the source-built nginx binary and its linked libraries
-  (pcre2, openssl, zlib).
+# DO NOT EDIT. Generated from catalog/nginx.yaml by
+# scripts/generate_image_elements.py (stack).
+# Change the record, then run: just catalog-write
 
-  Wave 0 feasibility spike (#146): INERT — no OCI element, no
-  targets.json entry, nothing published. Resolved and built on the
-  now-retired BuildBarn grid (`just bst build elements/nginx/nginx-stack.bst`,
-  then defaulting to remote execution) — verified 2026-08-20; the current
-  model builds locally in the bst2 container. The full
-  four-question spike record (mechanism / dependency set / resolution /
-  upstream ref) lives in nginx/nginx.bst.
+kind: stack
+description: Distroless nginx HTTP server and reverse proxy built on freedesktop-sdk
+
 depends:
   - base/base-stack.bst
   - nginx/nginx.bst

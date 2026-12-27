@@ -1,0 +1,28 @@
+name: valkey
+kind: distroless
+description: Distroless Valkey in-memory key-value store built on freedesktop-sdk
+export_description: Minimal distroless Valkey server built on freedesktop-sdk
+keywords: distroless,freedesktop-sdk,bluefin,valkey,redis
+entrypoint: ["/usr/bin/valkey-server", "/etc/valkey/valkey.conf"]
+smoke:
+  entrypoint_override: ["/usr/bin/valkey-server"]
+  args: ["--version"]
+  daemon:
+    tcp_port: 6379
+    timeout_seconds: 15
+stack:
+  depends:
+    - base/base-stack.bst
+    - valkey/valkey.bst
+gates:
+  require_binaries:
+    - valkey-server
+    - valkey-cli
+  require_paths:
+    - usr/share/zoneinfo/UTC
+    - etc/valkey/valkey.conf
+    - data/
+slim:
+  extra: |
+    mkdir -p /layer/data
+    chmod 0777 /layer/data

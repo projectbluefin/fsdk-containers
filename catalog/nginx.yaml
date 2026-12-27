@@ -1,0 +1,27 @@
+name: nginx
+kind: distroless
+description: Distroless nginx HTTP server and reverse proxy built on freedesktop-sdk
+export_description: Minimal distroless nginx HTTP server built on freedesktop-sdk
+keywords: distroless,freedesktop-sdk,bluefin,nginx
+entrypoint: ["/usr/bin/nginx", "-g", "daemon off;"]
+smoke:
+  args: ["-v"]
+  daemon:
+    tcp_port: 8080
+    timeout_seconds: 15
+stack:
+  depends:
+    - base/base-stack.bst
+    - nginx/nginx.bst
+gates:
+  require_binaries:
+    - nginx
+  require_paths:
+    - usr/share/zoneinfo/UTC
+    - etc/nginx/nginx.conf
+    - usr/share/nginx/html/index.html
+    - var/cache/nginx/
+slim:
+  extra: |
+    mkdir -p /layer/var/cache/nginx /layer/run
+    chmod 0777 /layer/var/cache/nginx /layer/run

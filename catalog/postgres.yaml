@@ -1,0 +1,25 @@
+name: postgres
+kind: distroless
+description: Distroless PostgreSQL database server built on freedesktop-sdk
+export_description: Minimal distroless PostgreSQL server built on freedesktop-sdk
+keywords: distroless,freedesktop-sdk,bluefin,postgres,postgresql
+entrypoint: ["/usr/bin/postgres", "-D", "/var/lib/postgresql/data"]
+smoke:
+  entrypoint_override: ["/usr/bin/postgres"]
+  args: ["--version"]
+stack:
+  depends:
+    - base/base-stack.bst
+    - postgres/postgres.bst
+gates:
+  require_binaries:
+    - postgres
+    - initdb
+    - pg_isready
+  require_paths:
+    - usr/share/zoneinfo/UTC
+    - var/lib/postgresql/data/
+slim:
+  extra: |
+    mkdir -p /layer/var/lib/postgresql/data
+    chmod 0700 /layer/var/lib/postgresql/data
