@@ -32,7 +32,12 @@ def _step(job, name):
 
 class JobIsolation(unittest.TestCase):
     def test_only_push_names_secrets(self):
-        holders = {n for n, job in _jobs().items() if "secrets." in yaml.dump(job)}
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        jobs = workflow.pop("jobs")
+        # A workflow-level `env:` reaches every job, `track` included.
+        self.assertNotIn("secrets", yaml.dump(workflow))
+        # Any spelling: secrets.X, secrets['X'], toJSON(secrets).
+        holders = {n for n, job in jobs.items() if "secrets" in yaml.dump(job)}
         self.assertEqual(holders, {"push"})
 
     def test_only_track_runs_buildstream(self):
