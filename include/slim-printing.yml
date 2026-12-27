@@ -30,7 +30,7 @@
 # for ghostscript but are HPLIP's declared runtime via pygobject/gnupg/python)
 # belongs in that app's own OCI script, not here.
 #
-# Kept on purpose: bash and coreutils (entrypoint), python3 with its stdlib
+# Kept on purpose: bash, coreutils and dbus-send (entrypoint), python3 with its stdlib
 # and plain .pyc (pyppd archives, HPLIP), curl (HPLIP plugin download), gpg
 # (HPLIP plugin verification), perl and which where a consumer stages them,
 # glibc NSS modules, p11-kit trust modules, OpenSSL providers/engines,
@@ -352,7 +352,7 @@ slim-printing-forbidden-paths: |
 # stages a removed tool again, or an edit to the recipe that lost a line).
 # Runs in the same sandbox right after slim-printing-commands, so the image
 # cannot be produced without it. It also checks a small keep-list every
-# printer appliance shares (the shared entrypoint library, the shell,
+# printer appliance shares (the shared entrypoint library, dbus-send, the shell,
 # coreutils, the common charsets, the
 # CA bundle; the interpreter, its plain .pyc and lzma when python3 is staged
 # at all), so a recipe typo that deletes them is caught here, not by the
@@ -476,6 +476,7 @@ slim-printing-gate-commands: |
   }
   require usr/libexec/printer-app/entrypoint-common.sh
   require usr/libexec/printer-app/countme.py
+  require usr/bin/dbus-send
   require usr/bin/bash
   require usr/bin/cat
   require 'usr/lib/*/gconv/UTF-16.so'

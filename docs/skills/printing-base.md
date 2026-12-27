@@ -391,9 +391,11 @@ images are reused without re-pushing, independent of runner compressor changes.
    never send valid production test pings or add telemetry PIDs to `wait -n`.
 
 The shared slim gate unconditionally requires
-`usr/libexec/printer-app/entrypoint-common.sh`, including in images without
-Python. Keep it in the synthetic layer keep-list in `tests/test_slim_printing.py`
-so the tests cover both preservation by the recipe and rejection when missing.
+`usr/libexec/printer-app/entrypoint-common.sh` and `usr/bin/dbus-send` (used by
+`printer_app_supervise` to wait until Avahi answers on the system bus before
+starting PAPPL), including in images without Python. Keep both in the synthetic
+layer keep-list in `tests/test_slim_printing.py` so the tests cover both
+preservation by the recipe and rejection when missing.
 
 ## Shared slim recipe — `include/slim-printing.yml`
 

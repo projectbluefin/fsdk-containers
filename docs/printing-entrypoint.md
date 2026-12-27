@@ -120,11 +120,14 @@ Context7 `/python/cpython`: `urllib.request`, `fcntl.flock`, and `os.replace`.
 
 Call `printer_app_supervise RUN_DIR COMMAND [ARG...]` last, never in a shell
 conditional that disables `errexit`. It owns TERM/INT/EXIT traps, removes the
-D-Bus socket and Avahi PID file a killed container left behind, waits for
-D-Bus and Avahi readiness, then starts the app. The first child exit stops and
-reaps all children in reverse order; zero becomes 1, other statuses are preserved,
-and TERM/INT exit 143. Readiness failure exits 1 and cleans up. RUN_DIR is normally
-`/run`; tests use a temporary directory with fake daemons.
+D-Bus socket and Avahi PID file a killed container left behind, waits for the
+D-Bus socket, the Avahi PID file, and an `org.freedesktop.Avahi.Server.GetAPIVersion`
+reply via `dbus-send` over `RUN_DIR/dbus/system_bus_socket` (so PAPPL does not
+register DNS-SD before Avahi answers on the bus), then starts the app. The first
+child exit stops and reaps all children in reverse order; zero becomes 1, other
+statuses are preserved, and TERM/INT exit 143. Readiness failure exits 1 and
+cleans up. RUN_DIR is normally `/run`; tests use a temporary directory with fake
+daemons and a fake `dbus-send`.
 
 ## Host tests and maintenance
 
