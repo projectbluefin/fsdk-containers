@@ -10,7 +10,7 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-releases depName=helm/helm
-  helm_version: 3.22.1
+  helm_version: 3.22.2
   helm-arch: ""
   (?):
   - arch == "x86_64":
