@@ -35,7 +35,10 @@ class JobIsolation(unittest.TestCase):
     def test_job_running_pr_code_names_no_secret(self):
         track = _jobs()["track"]
         self.assertIn("just validate", _runs(track))
-        self.assertNotIn("secrets.", yaml.dump(track))
+        # Any spelling: secrets.X, secrets['X'], toJSON(secrets).
+        self.assertNotRegex(yaml.dump(track), r"\bsecrets\b")
+        # Workflow-level env reaches every job, this one included.
+        self.assertNotIn("env", yaml.safe_load(WORKFLOW.read_text()))
         self.assertEqual(track["permissions"], {"contents": "read"})
 
     def test_only_track_runs_repository_code(self):
