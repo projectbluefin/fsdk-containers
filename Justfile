@@ -719,6 +719,9 @@ sboms:
 # container start and written to `<spdx-name>.spdx.json`. Arguments arrive
 # positionally and reach the container as an environment variable, never as
 # a Just interpolation inside the privileged script.
+# The commit pins only buildstream-sbom itself. --no-build-isolation and
+# --no-deps make pip use the packages already in the pinned bst2 image,
+# instead of downloading the newest helper packages into the publish job.
 [positional-arguments]
 _sbom-run +pairs: _check-bst2-image
     #!/usr/bin/env bash
@@ -752,7 +755,7 @@ _sbom-run +pairs: _check-bst2-image
         "${bst2_image}" \
         bash -c '
             for attempt in 1 2 3; do
-                pip install --quiet \
+                pip install --quiet --no-build-isolation --no-deps \
                     git+https://gitlab.com/BuildStream/buildstream-sbom.git@0706fec3bedf6f73bd9d2fed32c2aed585feef8d \
                     && break
                 echo "buildstream-sbom install failed (attempt ${attempt}/3); retrying in 5s..."

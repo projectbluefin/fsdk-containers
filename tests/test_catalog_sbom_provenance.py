@@ -124,6 +124,15 @@ class SbomProvenanceTests(unittest.TestCase):
         )
         self.assertIn(GENERATOR_PIN, recipe_body(PIPELINE_RECIPE))
 
+    def test_generator_install_downloads_no_unpinned_packages(self):
+        """The commit pins only the generator. Without both flags pip downloads
+        its newest helper packages from PyPI into the publish job."""
+        body = recipe_body(PIPELINE_RECIPE).replace("\\\n", " ")
+        install = next(line for line in body.splitlines() if GENERATOR_PIN in line)
+        for flag in ("--no-build-isolation", "--no-deps"):
+            with self.subTest(flag=flag):
+                self.assertIn(flag, install.split())
+
 
 if __name__ == "__main__":
     unittest.main()
