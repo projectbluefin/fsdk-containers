@@ -14,17 +14,19 @@ concurrency:
 permissions:
   contents: read
 
+# Two jobs on purpose. A job's runner can hold every secret the job names, from
+# its first step, so BuildStream (its container image and plugins) must run in a
+# job that names none.
 jobs:
-  update-fsdk:
+  track:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      changes: ${{ steps.check_changes.outputs.changes }}
+      ref: ${{ steps.check_changes.outputs.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The branch is pushed with the app token below, never with the
-          # workflow's own credentials: a push made with GITHUB_TOKEN does not
-          # trigger the build workflow, so the bump PR would sit there with no
-          # checks on it.
           persist-credentials: false
 
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
@@ -38,11 +40,22 @@ jobs:
       - name: Check for updates
         id: check_changes
         run: |
+          set -euo pipefail
           if git diff --exit-code elements/freedesktop-sdk.bst; then
             echo "changes=false" >> "$GITHUB_OUTPUT"
             echo "No new freedesktop-sdk point releases found."
           else
-            echo "changes=true" >> "$GITHUB_OUTPUT"
+            # Only the ref is handed to the push job, so any other edit would
+            # be lost there. Fail instead.
+            if [[ -n "$(git diff -I '^  ref: ' -- elements/freedesktop-sdk.bst)" ]]; then
+              echo "ERROR: tracking changed more than the junction ref" >&2
+              exit 1
+            fi
+            REF="$(sed -n 's/^  ref: //p' elements/freedesktop-sdk.bst)"
+            {
+              echo "changes=true"
+              echo "ref=${REF}"
+            } >> "$GITHUB_OUTPUT"
             echo "Found new freedesktop-sdk point release!"
           fi
 
@@ -51,6 +64,37 @@ jobs:
         run: |
           just validate
 
+  # Fresh runner. Takes one string from `track`, checks its format, and runs
+  # nothing that job produced.
+  push:
+    needs: track
+    if: needs.track.outputs.changes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The branch is pushed with the app token below, never with the
+          # workflow's own credentials: a push made with GITHUB_TOKEN does not
+          # trigger the build workflow, so the bump PR would sit there with no
+          # checks on it.
+          persist-credentials: false
+
+      - name: Apply new ref
+        env:
+          REF: ${{ needs.track.outputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF" =~ ^freedesktop-sdk-[0-9A-Za-z.]+-[0-9]+-g[0-9a-f]{40}$ ]]; then
+            echo "ERROR: not a freedesktop-sdk ref" >&2
+            exit 1
+          fi
+          sed -i "s/^  ref: .*/  ref: ${REF}/" elements/freedesktop-sdk.bst
+          if [[ "$(git diff --numstat)" != $'1\t1\telements/freedesktop-sdk.bst' ]]; then
+            echo "ERROR: expected exactly one changed ref line" >&2
+            exit 1
+          fi
+
       # PATs are banned org-wide, and the default GITHUB_TOKEN cannot trigger
       # downstream workflows. Mergeraptor is an org-level GitHub App whose
       # permissions are already granted, so this mints a short-lived
@@ -58,7 +102,6 @@ jobs:
       # MERGERAPTOR_PRIVATE_KEY secrets -- no PAT, no new secret, no new
       # permission (see docs/skills/ci-tooling/SKILL.md).
       - name: Get mergeraptor token
-        if: steps.check_changes.outputs.changes == 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -69,7 +112,6 @@ jobs:
           permission-pull-requests: write
 
       - name: Create PR and Trigger Dispatch
-        if: steps.check_changes.outputs.changes == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
