@@ -9,7 +9,10 @@
     "buildah",
     "qemu-img",
     "node",
-    "nfs-ganesha"
+    "nfs-ganesha",
+    "nginx",
+    "postgres",
+    "valkey"
   ],
 
   "$comment_image_paths": "Path prefixes each OCI image owns. `just changed-targets` matches changed files against these to decide which images a pull request must actually build and verify, so a one-image change costs one build instead of fourteen. A prefix ending in '/' matches everything under that directory; anything else matches that exact path.",
@@ -22,7 +25,10 @@
     "buildah": ["elements/oci/buildah.bst", "elements/buildah/", "catalog/buildah.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "qemu-img": ["elements/oci/qemu-img.bst", "elements/qemu-img/", "catalog/qemu-img.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "node": ["elements/oci/node.bst", "elements/node/", "catalog/node.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
-    "nfs-ganesha": ["elements/oci/nfs-ganesha.bst", "elements/nfs-ganesha/", "catalog/nfs-ganesha.yaml", "elements/oci/base.bst", "catalog/base.yaml"]
+    "nfs-ganesha": ["elements/oci/nfs-ganesha.bst", "elements/nfs-ganesha/", "catalog/nfs-ganesha.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
+    "nginx": ["elements/oci/nginx.bst", "elements/nginx/", "catalog/nginx.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
+    "postgres": ["elements/oci/postgres.bst", "elements/postgres/", "catalog/postgres.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
+    "valkey": ["elements/oci/valkey.bst", "elements/valkey/", "catalog/valkey.yaml", "elements/oci/base.bst", "catalog/base.yaml"]
   },
 
   "$comment_shared_paths": "Changes here can affect every target (the FSDK junction, the shared slim recipe, project-wide options, the build tooling itself, the catalog schema and its generation/verification scripts). Building every image in `oci_images` times two architectures on every such pull request is not viable, so these select the canary image below instead: a real end-to-end build and `just verify` of the image every other image is carved from.",
