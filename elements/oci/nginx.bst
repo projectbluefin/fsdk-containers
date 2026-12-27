@@ -26,7 +26,7 @@ config:
     - "%{slim-distroless-commands}"
     - |
       mkdir -p /layer/var/cache/nginx /layer/run
-      chown -R 65532:65532 /layer/var/cache/nginx /layer/run
+      chmod 0777 /layer/var/cache/nginx /layer/run
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do

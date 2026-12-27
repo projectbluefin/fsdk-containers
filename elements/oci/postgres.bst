@@ -27,7 +27,6 @@ config:
     - |
       mkdir -p /layer/var/lib/postgresql/data
       chmod 0700 /layer/var/lib/postgresql/data
-      chown 65532:65532 /layer/var/lib/postgresql/data
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do

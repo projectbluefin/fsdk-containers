@@ -26,7 +26,7 @@ config:
     - "%{slim-distroless-commands}"
     - |
       mkdir -p /layer/data
-      chown 65532:65532 /layer/data
+      chmod 0777 /layer/data
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do

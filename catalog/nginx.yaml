@@ -24,4 +24,4 @@ gates:
 slim:
   extra: |
     mkdir -p /layer/var/cache/nginx /layer/run
-    chown -R 65532:65532 /layer/var/cache/nginx /layer/run
+    chmod 0777 /layer/var/cache/nginx /layer/run
