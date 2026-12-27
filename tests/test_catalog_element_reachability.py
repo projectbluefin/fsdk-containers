@@ -66,6 +66,9 @@ JUNCTION_RE = re.compile(r"^\s*junction:\s*([\w./-]+\.bst)\s*$", re.M)
 # gnome-build-meta.bst maps `plugins/buildstream-plugins.bst: ...`.
 OVERRIDE_KEY_RE = re.compile(r"^\s*([\w./-]+\.bst)\s*:", re.M)
 
+# `<tool>_version: 1.2.3` under `variables:`; group 2 starts at the bare value.
+VERSION_VARIABLE_RE = re.compile(r"^\s+([\w-]+_version):\s*\"?(\w[\w.+-]*)", re.M)
+
 
 def all_elements() -> set[str]:
     return {
@@ -161,6 +164,28 @@ class ElementReachabilityTests(unittest.TestCase):
             [f"elements/{element}" for element in SPIKE_ELEMENTS],
             "Renovate exclusions must match SPIKE_ELEMENTS exactly; update both "
             "when adding or graduating a spike",
+        )
+
+    def test_published_version_variables_are_tracked_by_renovate(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        annotation = re.compile(
+            config["customManagers"][0]["matchStrings"][0].replace("(?<", "(?P<")
+        )
+        untracked = []
+        for element in sorted(self.reachable):
+            text = (ELEMENTS / element).read_text(encoding="utf-8")
+            tracked = {m.start("currentValue") for m in annotation.finditer(text)}
+            untracked += [
+                f"{element}: {m[1]}"
+                for m in VERSION_VARIABLE_RE.finditer(text)
+                if m.start(2) not in tracked
+            ]
+        self.assertEqual(
+            untracked,
+            [],
+            "published elements pin a version Renovate cannot see, so security "
+            "releases are never proposed — add a '# renovate:' annotation on "
+            "the line before it (docs/skills/track-upstream-versions.md)",
         )
 
 

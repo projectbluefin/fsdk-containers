@@ -175,6 +175,7 @@ Supported keys: `datasource` (required), `depName` (required), `versioning`, `ex
 | GitHub tags only | `datasource=github-tags depName=org/repo` |
 | GitLab tags | `datasource=gitlab-tags depName=group/repo` |
 | PyPI | `datasource=pypi depName=package` |
+| A download index only | a `customDatasources` entry with `format: html` in `renovate.json`, then `datasource=custom.<name>` (see `postgresql-downloads`) |
 
 When the tag is not a bare version, strip it with `extractVersion`:
 
