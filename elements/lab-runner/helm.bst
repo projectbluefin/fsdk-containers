@@ -23,10 +23,10 @@ sources:
   (?):
   - arch == "x86_64":
       url: "https://get.helm.sh/helm-v%{helm_version}-linux-amd64.tar.gz"
-      ref: 896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
+      ref: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
   - arch == "aarch64":
       url: "https://get.helm.sh/helm-v%{helm_version}-linux-arm64.tar.gz"
-      ref: 4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d
+      ref: 1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d
   filename: helm.tar.gz
 
 config:
