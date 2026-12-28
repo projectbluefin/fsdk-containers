@@ -91,7 +91,7 @@ index cbb1a11..bc21035 100644
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
-+    else if (ippGetGroupTag(attr) != IPP_TAG_JOB)
++    else if (ippGetGroupTag(attr) != IPP_TAG_OPERATION && ippGetGroupTag(attr) != IPP_TAG_JOB)
 +    {
 +      papplClientRespondIPP(client, IPP_STATUS_ERROR_BAD_REQUEST, "'%s' was provided in the wrong attribute group.", ippGetName(attr));
 +      valid = false;

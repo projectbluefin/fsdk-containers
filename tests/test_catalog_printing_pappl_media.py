@@ -34,6 +34,14 @@ class PapplMediaValidationPatchTests(unittest.TestCase):
         body = self.added[self.added.rindex("\nvalid_media_size(") :]
         self.assertLess(body.index('"media-size-name", IPP'), body.index('"media-size", IPP'))
 
+    def test_job_impressions_is_accepted_as_an_operation_attribute(self):
+        self.assertEqual(
+            self.added.count(
+                "if (ippGetGroupTag(attr) != IPP_TAG_OPERATION && ippGetGroupTag(attr) != IPP_TAG_JOB)"
+            ),
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
