@@ -1,7 +1,7 @@
 ---
 name: verify-distroless
-version: "1.2"
-last_updated: "2026-10-09"
+version: "1.3"
+last_updated: "2026-12-28"
 id: verify-distroless
 one_line_purpose: Run and extend the per-image verify contract that gates every merge.
 entry_point: docs/skills/verify-distroless/SKILL.md
@@ -89,7 +89,10 @@ distroless images (everything except the shell-enabled `lab-runner`):
    binding, and cleans up the container on exit. Put foreground and stderr flags
    (such as `-F -L STDERR`) in the image's `entrypoint` rather than in
    `smoke.daemon.args` so the probe exercises what `podman run <image>` actually
-   runs.
+   runs. A pass proves the port is listening, not that a remote client is
+   served: valkey passes while its `protected-mode` answers every non-loopback
+   client with `-DENIED` until a password is set. Document such defaults in the
+   image's README row.
 
 `lab-runner` is an explicit shell-enabled exception: it asserts that `bash` is
 present, that `argo`, `just`, `kubectl`, `shellcheck`, `hadolint`, and

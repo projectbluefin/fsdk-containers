@@ -92,8 +92,11 @@ config:
           "%{install-root}/usr/bin/valkey-check-aof"
    # /data is the working dir (rdb/aof); non-root wiring (65532:65532 +
     # /etc/passwd entry, issue #120) is Wave 3 — Kubernetes mounts a volume
-    # here. An explicit `bind` directive keeps protected-mode on as
-    # belt-and-braces while still accepting non-loopback clients.
+    # here. protected-mode stays on, so until the default user has a password
+    # the server answers every non-loopback client with -DENIED, whatever
+    # `bind` says. That is deliberate: the image must not serve
+    # unauthenticated remote clients by default. README.md tells users how to
+    # allow them.
   - mkdir -p "%{install-root}/etc/valkey" "%{install-root}/data"
   - |
     cat > "%{install-root}/etc/valkey/valkey.conf" <<'EOF'
