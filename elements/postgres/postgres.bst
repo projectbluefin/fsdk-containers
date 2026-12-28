@@ -18,8 +18,8 @@ description: |
      BuildBarn grid (`just bst build postgres/postgres-stack.bst`,
      remote execution, no BST_LOCAL). Per #147 the built artifact also
      RAN: postmaster with no shell, psql over a unix socket, ICU
-     collation verified. (#147 also reported initdb; see the verdict
-     below: initdb needs /bin/sh.)
+     collation verified. Upstream initdb needs /bin/sh; the patch below
+     removes that need (#783).
   4. UPSTREAM VERSION + REF: the current version is `postgres_version`
      under `variables:` and its sha256 is the `ref:` below. Renovate
      proposes point releases within the major; a new major needs a data
@@ -33,8 +33,9 @@ description: |
 
   DISTROLESS FEASIBILITY VERDICT (Wave 0 spike): postgres CAN be distroless.
   initdb, postgres, pg_ctl are plain ELF binaries; the postmaster does not
-  need a shell to start, but initdb does (it runs the bootstrap backend via
-  popen(3)/system(3) -> /bin/sh). What does NOT survive
+  need a shell to start. Upstream initdb does (it runs the bootstrap backend
+  via popen(3)/system(3) -> /bin/sh), so patches/postgres makes it execute
+  those fixed commands directly (#783). What does NOT survive
   distroless is the official image's docker-entrypoint.sh (shell script that
   initdbs, su-execs, and edits config) and `pg_ctl start` (pg_ctl always
   spawns the postmaster via system(3) -> /bin/sh). The container contract
@@ -42,8 +43,8 @@ description: |
 
     * Entrypoint is `/usr/bin/postgres -D /var/lib/postgresql/data`
       (postgres handles SIGTERM/SIGINT/SIGQUIT correctly as PID 1).
-    * PGDATA must be initialized out-of-band: a one-shot Job or init step
-      in an environment that has /bin/sh (not this image), running
+    * PGDATA must be initialized before first start: a one-shot Job or init
+      step using this same image, running
       `/usr/bin/initdb -D /var/lib/postgresql/data -E UTF8
       --locale=C.UTF-8` (initdb is not idempotent; has no --if-exists).
       A Wave 4 option is a tiny compiled entrypoint shim (Go/static C) that
@@ -70,6 +71,13 @@ sources:
     # against it when reviewing a bump. Renovate bumps postgres_version and
     # refresh-bst-refs.yml re-tracks this ref in the same PR.
     ref: 441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
+  # initdb-without-shell.patch: initdb runs `postgres` through popen()/system(),
+  # and the server runs `locale -a` while importing collations. The image has
+  # no /bin/sh, so execute the former directly and treat the latter like a
+  # missing `locale` command (#783). The image smoke test runs initdb, so a
+  # version bump that breaks this fails `just verify`.
+  - kind: patch_queue
+    path: patches/postgres
 
 build-depends:
   # Sandbox base: shell + linker/runtime pieces the configure scripts need.

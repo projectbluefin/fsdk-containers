@@ -122,6 +122,12 @@ podman export "$cid" | tar -tf - | grep -E '<thing you expect/don.t expect>'
 podman rm "$cid"
 ```
 
+`--version` proves a binary loads, not that it works without a shell: programs
+that call `popen(3)`/`system(3)` need `/bin/sh` only once they do real work.
+`postgres` shipped an `initdb` that passed `--version` and could never create a
+database (#783). Make the smoke run the real operation when it is one command,
+as `catalog/postgres.yaml` does.
+
 A functional smoke test (loader + libc) on a distroless image — run the image's
 own payload binary, not a shell. `base` has no executable to run (that is the
 point), so prove its loader through a dependent:

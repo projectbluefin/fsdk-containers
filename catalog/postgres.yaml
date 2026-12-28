@@ -4,9 +4,11 @@ description: Distroless PostgreSQL database server built on freedesktop-sdk
 export_description: Minimal distroless PostgreSQL server built on freedesktop-sdk
 keywords: distroless,freedesktop-sdk,bluefin,postgres,postgresql
 entrypoint: ["/usr/bin/postgres", "-D", "/var/lib/postgresql/data"]
+# Creates a real cluster in the image: runs both initdb and postgres, and
+# proves neither needs the /bin/sh that the slim recipe removes (#783).
 smoke:
-  entrypoint_override: ["/usr/bin/postgres"]
-  args: ["--version"]
+  entrypoint_override: ["/usr/bin/initdb"]
+  args: ["-D", "/var/lib/postgresql/data", "-E", "UTF8", "--locale=C.UTF-8"]
 stack:
   depends:
     - base/base-stack.bst
