@@ -59,7 +59,10 @@ jobs:
   # The diff starts at the last push run that succeeded, not at this push's
   # `before`. While one run builds, GitHub keeps only the newest pending run and
   # cancels the others, so a diff of this push alone would never publish the
-  # images of a merge whose run was dropped (or failed).
+  # images of a merge whose run was dropped (or failed). Each commit since then
+  # is compared with its own parent: a failed run may already have moved public
+  # tags, and a change plus its revert cancel out in one end-to-end diff, which
+  # would leave the reverted image published.
   matrix:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.release_only != 'true'
     runs-on: ubuntu-26.04
@@ -102,13 +105,18 @@ jobs:
             OCI_IMAGES="$(jq -cn --arg image "${SELECTED_IMAGE}" '[$image]')"
           elif [[ -n "${PUBLISHED}" && -n "${BEFORE}" ]] \
             && git merge-base --is-ancestor "${PUBLISHED}" "${BEFORE}" 2>/dev/null; then
-            TARGETS="$(just changed-targets "${PUBLISHED}" HEAD)"
-            echo "==> targets affected since ${PUBLISHED}: ${TARGETS}"
-            if [[ "$(jq -r '.shared_hit' <<<"${TARGETS}")" == "true" ]]; then
-              OCI_IMAGES="$(jq -c '.oci_images' elements/targets.json)"
-            else
-              OCI_IMAGES="$(jq -c '.oci_images' <<<"${TARGETS}")"
-            fi
+            COMMITS="$(git rev-list --first-parent "${PUBLISHED}..HEAD")"
+            OCI_IMAGES='[]'
+            for COMMIT in ${COMMITS}; do
+              TARGETS="$(just changed-targets "${COMMIT}^" "${COMMIT}")"
+              echo "==> targets affected by ${COMMIT}: ${TARGETS}"
+              if [[ "$(jq -r '.shared_hit' <<<"${TARGETS}")" == "true" ]]; then
+                OCI_IMAGES="$(jq -c '.oci_images' elements/targets.json)"
+                break
+              fi
+              OCI_IMAGES="$(jq -c --argjson seen "${OCI_IMAGES}" \
+                '$seen + .oci_images | unique' <<<"${TARGETS}")"
+            done
           else
             # Also a push with no usable starting point: the lookup failed, or
             # an old run was re-run after a newer one succeeded.
