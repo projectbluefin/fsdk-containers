@@ -76,6 +76,8 @@ sources:
   # no /bin/sh, so execute the former directly and treat the latter like a
   # missing `locale` command (#783). The image smoke test runs initdb, so a
   # version bump that breaks this fails `just verify`.
+  # Exit condition: drop when upstream initdb no longer needs /bin/sh, or when
+  # this image stops shipping initdb.
   - kind: patch_queue
     path: patches/postgres
 
