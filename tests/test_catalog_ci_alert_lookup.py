@@ -116,7 +116,8 @@ class AlertLookupTests(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci-alert.yml").read_text())
         # PyYAML reads the `on:` key as the boolean True.
         watched = workflow[True]["workflow_run"]["workflows"]
-        for name in ("printing-base.yml", "printing-runtime-layer.yml"):
+        for name in ("printing-base.yml", "printing-runtime-layer.yml", "vulnerability-scan.yml",
+                     "ghcr-cleanup.yml", "auto-update-fsdk.yml", "brew-nspawn.yml"):
             publisher = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())["name"]
             self.assertIn(publisher, watched)
         self.assertIn("github.event.workflow_run.event == 'schedule'", workflow["jobs"]["alert"]["if"])

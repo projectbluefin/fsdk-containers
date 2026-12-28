@@ -3,7 +3,7 @@ name: CI alert
 on:
   # The job handles main push and schedule metadata only and never checks out code.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: ["Build images", "Printing base bundle", "Printing runtime layer"]
+    workflows: ["Build images", "Printing base bundle", "Printing runtime layer", "Vulnerability Scan", "GHCR cleanup", "Auto-update FSDK", "Verify brew nspawn image"]
     types: [completed]
 
 permissions: {}
