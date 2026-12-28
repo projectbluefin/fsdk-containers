@@ -25,8 +25,11 @@ config:
   commands:
     - "%{slim-distroless-commands}"
     - |
-      mkdir -p /layer/var/lib/postgresql/data
-      chmod 0700 /layer/var/lib/postgresql/data
+      # postgres requires PGDATA to be owned by the image user, and the build
+      # sandbox cannot chown to it. Ship only a writable parent, so that initdb
+      # creates data/ itself with the right owner and mode.
+      rmdir /layer/var/lib/postgresql/data
+      chmod 0777 /layer/var/lib/postgresql
     - |
       if [ -d /initial_scripts ]; then
         for i in /initial_scripts/*; do
