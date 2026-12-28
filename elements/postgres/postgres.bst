@@ -17,8 +17,9 @@ description: |
   3. RESOLVES: yes — and more than resolves: builds green on the ghost
      BuildBarn grid (`just bst build postgres/postgres-stack.bst`,
      remote execution, no BST_LOCAL). Per #147 the built artifact also
-     RAN distroless: initdb, postmaster with no shell, psql over a unix
-     socket, ICU collation verified.
+     RAN: postmaster with no shell, psql over a unix socket, ICU
+     collation verified. (#147 also reported initdb; see the verdict
+     below: initdb needs /bin/sh.)
   4. UPSTREAM VERSION + REF: the current version is `postgres_version`
      under `variables:` and its sha256 is the `ref:` below. Renovate
      proposes point releases within the major; a new major needs a data
@@ -31,8 +32,9 @@ description: |
   ambient userland.
 
   DISTROLESS FEASIBILITY VERDICT (Wave 0 spike): postgres CAN be distroless.
-  initdb, postgres, pg_ctl are plain ELF binaries; none of initdb, the
-  postmaster, or the bootstrap backend needs a shell. What does NOT survive
+  initdb, postgres, pg_ctl are plain ELF binaries; the postmaster does not
+  need a shell to start, but initdb does (it runs the bootstrap backend via
+  popen(3)/system(3) -> /bin/sh). What does NOT survive
   distroless is the official image's docker-entrypoint.sh (shell script that
   initdbs, su-execs, and edits config) and `pg_ctl start` (pg_ctl always
   spawns the postmaster via system(3) -> /bin/sh). The container contract
@@ -41,7 +43,8 @@ description: |
     * Entrypoint is `/usr/bin/postgres -D /var/lib/postgresql/data`
       (postgres handles SIGTERM/SIGINT/SIGQUIT correctly as PID 1).
     * PGDATA must be initialized out-of-band: a one-shot Job or init step
-      running `/usr/bin/initdb -D /var/lib/postgresql/data -E UTF8
+      in an environment that has /bin/sh (not this image), running
+      `/usr/bin/initdb -D /var/lib/postgresql/data -E UTF8
       --locale=C.UTF-8` (initdb is not idempotent; has no --if-exists).
       A Wave 4 option is a tiny compiled entrypoint shim (Go/static C) that
       does initdb-if-empty + exec postgres to recover the official image's
@@ -179,13 +182,10 @@ config:
     # ecpg is the embedded-SQL precompiler + its client libraries: build
     # tooling for ECPG applications, not needed to run the server.
     - rm -f "%{install-root}/usr/bin/ecpg" "%{install-root}/usr/lib/libecpg"* "%{install-root}/usr/lib/libpgtypes"*
-    # PGDATA scaffold (#120 non-root contract). Only the mkdir survives the
-    # BuildBarn remote-execution grid: REAPI action outputs do not record
-    # uid/gid and normalize directory modes, so chmod 0700 / chown 65532
-    # here are silently lost (verified: checked-out artifact shows
-    # 0755 root-ish). Ownership and mode must be (re)applied in the OCI
-    # script stage, which runs in-sandbox when build-oci materializes the
-    # layer tar: chmod 0700 + chown 65532:65532 /layer/var/lib/postgresql/data
-    # there. A runtime volume mount still needs matching fsGroup or a chown
-    # at provision time.
-    - mkdir -p "%{install-root}/var/lib/postgresql/data"
+    # PGDATA parent scaffold (#120 non-root contract, #779). Do not create
+    # var/lib/postgresql/data here: neither REAPI nor the BuildStream OCI
+    # sandbox can chown to UID 65532 (EINVAL), and PostgreSQL refuses a
+    # PGDATA directory owned by another user. Ship only the parent directory
+    # and make it writable (0777) in catalog/postgres.yaml's slim.extra so
+    # PGDATA (data/) can be created or mounted owned by UID 65532 (mode 0700).
+    - mkdir -p "%{install-root}/var/lib/postgresql"

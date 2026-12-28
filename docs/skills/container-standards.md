@@ -90,7 +90,10 @@ raises `KeyError`, and `os.path.expanduser("~")` silently returns `/`. Anything 
 
 `/home/nonroot` is root-owned and **not writable**: the BST sandbox cannot `chown` to a UID
 (`EINVAL`). This is deliberate — a workload needing a writable home mounts an `emptyDir`. Do not
-try to defeat the sandbox constraint.
+try to defeat the sandbox constraint. For a service that also enforces **ownership** of its data
+directory (such as PostgreSQL rejecting a root-owned `PGDATA`, #779), `chmod 0777` on the leaf is
+not enough: ship a writable (`0777`) parent with no leaf `data/` directory and assert the leaf's
+absence with `gates.forbid_paths`.
 
 Assert the gate by **inspecting the image config**, not at runtime:
 
