@@ -8,7 +8,8 @@ smoke:
   entrypoint_override: ["/usr/bin/argo"]
   args: ["version", "--short"]
   shell_probe: >-
-    kubectl version --client >/dev/null && curl --version && git --version &&
+    kubectl version --client >/dev/null && virtctl version --client >/dev/null &&
+    just --version && curl --version && git --version &&
     jq --version && python3 --version && skopeo --version && nginx -v &&
     ! test -e /usr/bin/perl && ! test -e /usr/lib/perl5 &&
     d=$(mktemp -d) && git -C "$d" init -q && printf 'x\n' > "$d/f" &&
