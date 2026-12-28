@@ -68,6 +68,12 @@ library to a release containing the corresponding upstream commit:
 Recheck and remove each patch separately when its upstream commit is included
 in the FSDK-pinned release.
 
+`patches/printing/pappl-retrofit/` carries upstream commit `76003c6`, which
+stops a forked filter from freezing on a PAPPL lock (#788). Remove it when the
+retrofit pin moves past that commit. The same move brings upstream's "Add LPD
+Printer" page (`/addlpd`), registered after the application's setup callback:
+check first that applications configured without a web interface do not serve it.
+
 ## Why no other image's cache key moves
 
 A junction patch changes the key of the elements whose files it changes and
