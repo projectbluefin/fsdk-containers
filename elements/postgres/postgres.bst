@@ -19,13 +19,10 @@ description: |
      remote execution, no BST_LOCAL). Per #147 the built artifact also
      RAN distroless: initdb, postmaster with no shell, psql over a unix
      socket, ICU collation verified.
-  4. UPSTREAM VERSION + REF: PostgreSQL 18.4,
-     https://ftp.postgresql.org/pub/source/v18.4/postgresql-18.4.tar.bz2
-     sha256 81a81ec695fb0c7901407defaa1d2f7973617154cf27ba74e3a7ab8e64436094
-     — matches upstream's published .sha256 sidecar byte-for-byte
-     (re-verified 2026-08-20). Newer point releases exist (18.6 at spike
-     time); the pin stays at the #147-verified version, bumps belong to
-     track-upstream-versions.md, not to this spike.
+  4. UPSTREAM VERSION + REF: the current version is `postgres_version`
+     under `variables:` and its sha256 is the `ref:` below. Renovate
+     proposes point releases within the major; a new major needs a data
+     directory migration, so it is a deliberate manual change.
 
   Build PostgreSQL from the upstream source tarball (tarball source build;
   FSDK has no components/postgresql.bst). Pattern mirrors
@@ -66,11 +63,10 @@ description: |
 sources:
   - kind: tar
     url: https://ftp.postgresql.org/pub/source/v%{postgres_version}/postgresql-%{postgres_version}.tar.bz2
-    # sha256 of postgresql-18.4.tar.bz2, verified against the upstream
-    # sidecar postgresql-18.4.tar.bz2.sha256 (postgresql.org publishes one
-    # per release) and by independent local download. Bump manually: update
-    # postgres_version and ref together, verifying the new sidecar.
-    ref: 81a81ec695fb0c7901407defaa1d2f7973617154cf27ba74e3a7ab8e64436094
+    # postgresql.org publishes a .sha256 sidecar per tarball; check the ref
+    # against it when reviewing a bump. Renovate bumps postgres_version and
+    # refresh-bst-refs.yml re-tracks this ref in the same PR.
+    ref: 441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
 
 build-depends:
   # Sandbox base: shell + linker/runtime pieces the configure scripts need.
@@ -121,7 +117,9 @@ variables:
   # freedesktop-sdk-stripper exits 127 in the minimal manual workspace;
   # pruning/squash happens in the later OCI stage (add-new-image.md).
   strip-binaries: ""
-  postgres_version: "18.4"
+  # Stays on 18.x: a new major cannot open an existing 18 data directory.
+  # renovate: datasource=custom.postgresql-downloads depName=postgresql versioning=loose extractVersion=^v(?<version>18\.[0-9]+)/?$
+  postgres_version: "18.7"
   hardening-flags: ""
   (?):
     - arch == "x86_64":

@@ -66,6 +66,34 @@ JUNCTION_RE = re.compile(r"^\s*junction:\s*([\w./-]+\.bst)\s*$", re.M)
 # gnome-build-meta.bst maps `plugins/buildstream-plugins.bst: ...`.
 OVERRIDE_KEY_RE = re.compile(r"^\s*([\w./-]+\.bst)\s*:", re.M)
 
+# Top-level `variables:` block, preserving offsets inside the element text.
+VARIABLES_BLOCK_RE = re.compile(
+    r"^variables:\s*\n((?:[ \t]+[^\n]*(?:\n|$)|#[^\n]*(?:\n|$)|\n)*)",
+    re.M,
+)
+
+# `<tool>_version: 1.2.3` or `<tool>-version: 1.2.3` under `variables:`;
+# group 2 starts at the bare value. Restricting to `variables:` avoids
+# matching `go-version:` entries inside `go_module` source refs.
+VERSION_VARIABLE_RE = re.compile(
+    r"^\s+((?:[\w-]+[_-])?version):\s*\"?(\w[\w.+-]*)",
+    re.M,
+)
+
+
+def untracked_version_variables(
+    text: str, annotation: re.Pattern[str]
+) -> list[str]:
+    """Return version variables in `variables:` not matched by `annotation`."""
+    tracked = {m.start("currentValue") for m in annotation.finditer(text)}
+    untracked: list[str] = []
+    for block in VARIABLES_BLOCK_RE.finditer(text):
+        offset = block.start(1)
+        for match in VERSION_VARIABLE_RE.finditer(block.group(1)):
+            if offset + match.start(2) not in tracked:
+                untracked.append(match.group(1))
+    return untracked
+
 
 def all_elements() -> set[str]:
     return {
@@ -161,6 +189,47 @@ class ElementReachabilityTests(unittest.TestCase):
             [f"elements/{element}" for element in SPIKE_ELEMENTS],
             "Renovate exclusions must match SPIKE_ELEMENTS exactly; update both "
             "when adding or graduating a spike",
+        )
+
+    def test_published_version_variables_are_tracked_by_renovate(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        annotation = re.compile(
+            config["customManagers"][0]["matchStrings"][0].replace("(?<", "(?P<")
+        )
+        untracked = []
+        for element in sorted(self.reachable):
+            text = (ELEMENTS / element).read_text(encoding="utf-8")
+            untracked.extend(
+                f"{element}: {var}"
+                for var in untracked_version_variables(text, annotation)
+            )
+        self.assertEqual(
+            untracked,
+            [],
+            "published elements pin a version Renovate cannot see, so security "
+            "releases are never proposed — add a '# renovate:' annotation on "
+            "the line before it (docs/skills/track-upstream-versions.md)",
+        )
+
+    def test_untracked_version_variable_detector_handles_edge_cases(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        annotation = re.compile(
+            config["customManagers"][0]["matchStrings"][0].replace("(?<", "(?P<")
+        )
+        sample = (
+            "variables:\n"
+            "  # renovate: datasource=github-tags depName=org/good\n"
+            "  good_version: \"1.2.3\"\n"
+            "  missing_version: \"1.0.0\"\n"
+            "  missing-dash-version: \"2.0.0\"\n"
+            "sources:\n"
+            "  - kind: go_module\n"
+            "    ref:\n"
+            "      go-version: v0.1.0\n"
+        )
+        self.assertEqual(
+            untracked_version_variables(sample, annotation),
+            ["missing_version", "missing-dash-version"],
         )
 
 

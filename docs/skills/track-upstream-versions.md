@@ -163,7 +163,9 @@ Unreachable experiments in `SPIKE_ELEMENTS` in `tests/test_catalog_element_reach
 are excluded individually by `renovate.json`'s `ignorePaths`. The catalog gate requires
 the two lists to match: when an element graduates, remove its exact path from both lists
 so Renovate resumes tracking it. Do not exclude entire directories; a directory can
-contain both published and experimental elements.
+contain both published and experimental elements. That same test suite also enforces that
+every published element's version variable under `variables:` carries a matching
+`# renovate:` annotation, so a graduated spike cannot silently stay un-tracked.
 
 Supported keys: `datasource` (required), `depName` (required), `versioning`, `extractVersion`.
 
@@ -175,6 +177,7 @@ Supported keys: `datasource` (required), `depName` (required), `versioning`, `ex
 | GitHub tags only | `datasource=github-tags depName=org/repo` |
 | GitLab tags | `datasource=gitlab-tags depName=group/repo` |
 | PyPI | `datasource=pypi depName=package` |
+| A download index only | a `customDatasources` entry with `format: html` in `renovate.json`, then `datasource=custom.<name>` (see `qemu-downloads`, `postgresql-downloads`) |
 
 When the tag is not a bare version, strip it with `extractVersion`:
 
@@ -182,6 +185,11 @@ When the tag is not a bare version, strip it with `extractVersion`:
 # renovate: datasource=github-tags depName=nginx/nginx extractVersion=^release-(?<version>.+)$
 nginx_version: 1.29.8
 ```
+
+When a major upgrade requires manual migration (such as PostgreSQL's on-disk data format),
+scope `extractVersion` to the active major line (for example
+`extractVersion=^v(?<version>18\.[0-9]+)/?$`) and quote two-part versions in YAML so
+values like `"18.10"` are not parsed as floats.
 
 Do not repeat the version or sha256 in a comment (a spike header, a "pinned at"
 note). The bump pipeline above rewrites only the annotated value and the `ref:`; a
