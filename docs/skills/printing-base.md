@@ -67,6 +67,8 @@ library to a release containing the corresponding upstream commit:
 Recheck and remove each patch separately when its upstream commit is included
 in the FSDK-pinned release.
 
+PAPPL also carries [security backports](printing-base/references/pappl-security-backports.md).
+
 ## Why no other image's cache key moves
 
 A junction patch changes the key of the elements whose files it changes and
