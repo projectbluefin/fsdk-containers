@@ -68,6 +68,12 @@ library to a release containing the corresponding upstream commit:
 Recheck and remove each patch separately when its upstream commit is included
 in the FSDK-pinned release.
 
+`patches/printing/pappl-retrofit/` carries upstream commit `76003c6`, which
+stops a forked filter from freezing on a PAPPL lock (#788). Remove it when the
+retrofit pin moves past that commit. The same move brings upstream's "Add LPD
+Printer" page (`/addlpd`), registered after the application's setup callback:
+check first that applications configured without a web interface do not serve it.
+
 ## Why no other image's cache key moves
 
 A junction patch changes the key of the elements whose files it changes and
@@ -457,36 +463,10 @@ in this repository that executes the fragment; `just catalog-check` and
 
 ## Consumer CI wiring — the junction tracker
 
-Each consumer carries one `update-base.yml`: it runs
-`just bst source track fsdk-containers.bst`, rewrites the junction `ref:`, and
-opens or refreshes the bump PR. It writes with a Mergeraptor installation
-token, never `GITHUB_TOKEN` — a PR opened with the latter runs no checks at all.
-
-All four printer apps are **forks** of `OpenPrinting/*`, and that is what breaks
-the mint there. With only `app-id`/`private-key`, `create-github-app-token`
-resolves the installation through `GET /repos/{owner}/{repo}/installation`,
-which 404s on a fork (`Not Found -
-get-a-repository-installation-for-the-authenticated-app`) even though the app is
-installed org-wide and `mergeraptor[bot]` is already opening Renovate PRs in
-that same repo. Pass `owner:` — and *only* `owner:`:
-
-```yaml
-- name: Mint Mergeraptor token
-  id: app-token
-  uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-  with:
-    app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
-    private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
-    owner: ${{ github.repository_owner }}
-    permission-contents: write
-    permission-pull-requests: write
-```
-
-`owner:` + `repositories:` does not fix it: as soon as `repositories:` is set
-the action is back on the per-repository endpoint and 404s the same way.
-`owner:` alone mints for the whole installation, so the `permission-*` inputs
-are what keep the token narrow. No org-admin change is needed. Symptom,
-evidence and the four affected repos: #331.
+Each consumer runs `update-base.yml` with a Mergeraptor installation token
+minted using `owner:` alone (never `repositories:`) because the four printer
+apps are forks. See [junction tracker wiring](printing-base/references/junction-tracker.md)
+for the workflow snippet and #331 context.
 
 ## Consumer CI runners: keep BuildStream jobs on ubuntu-24.04
 

@@ -1,0 +1,832 @@
+diff --git a/Makefile.am b/Makefile.am
+index 92ef05c..79869fc 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -35,6 +35,8 @@ libpappl_retrofit_la_SOURCES = \
+ 	pappl-retrofit/pappl-retrofit.c \
+ 	pappl-retrofit/pappl-retrofit-private.h \
+ 	pappl-retrofit/print-job.c \
++	pappl-retrofit/child-log.c \
++	pappl-retrofit/child-log-private.h \
+ 	pappl-retrofit/print-job-private.h \
+ 	pappl-retrofit/cups-backends.c \
+ 	pappl-retrofit/cups-backends-private.h \
+@@ -74,11 +76,13 @@ EXTRA_DIST += \
+ #
+ check_PROGRAMS = \
+ 	test_backend_parse \
++	test_child_log \
+ 	test_ascii85 \
+ 	test_devid_match \
+ 	test_public_api_abi
+ TESTS = \
+ 	test_backend_parse \
++	test_child_log \
+ 	test_ascii85 \
+ 	test_devid_match \
+ 	test_public_api_abi \
+@@ -103,6 +107,21 @@ test_backend_parse_CFLAGS = \
+ 	$(PPD_CFLAGS) \
+ 	$(PAPPL_CFLAGS)
+ 
++test_child_log_SOURCES = pappl-retrofit/test_child_log.c
++test_child_log_LDADD = \
++	libpappl-retrofit.la \
++	$(CUPS_LIBS) \
++	$(CUPSFILTERS_LIBS) \
++	$(PPD_LIBS) \
++	$(PAPPL_LIBS)
++test_child_log_CFLAGS = \
++	-I$(srcdir) \
++	-I$(srcdir)/pappl-retrofit/ \
++	$(CUPS_CFLAGS) \
++	$(CUPSFILTERS_CFLAGS) \
++	$(PPD_CFLAGS) \
++	$(PAPPL_CFLAGS)
++
+ test_ascii85_SOURCES = pappl-retrofit/test_ascii85.c
+ test_ascii85_LDADD = \
+ 	libpappl-retrofit.la \
+diff --git a/pappl-retrofit/child-log-private.h b/pappl-retrofit/child-log-private.h
+new file mode 100644
+index 0000000..c36a5f1
+--- /dev/null
++++ b/pappl-retrofit/child-log-private.h
+@@ -0,0 +1,63 @@
++//
++// PPD/Classic CUPS driver retro-fit Printer Application Library
++// (libpappl-retrofit) for the Printer Application Framework (PAPPL)
++//
++// child-log-private.h
++//
++// Log relay for forked filter processes
++//
++// Copyright © 2026 by OpenPrinting.
++//
++// Licensed under Apache License v2.0.  See the file "LICENSE" for more
++// information.
++//
++
++#ifndef _PAPPL_RETROFIT_CHILD_LOG_PRIVATE_H_
++#  define _PAPPL_RETROFIT_CHILD_LOG_PRIVATE_H_
++
++//
++// Include necessary headers...
++//
++
++#  include <stdbool.h>
++#  include <pappl/pappl.h>
++
++
++//
++// C++ magic...
++//
++
++#  ifdef __cplusplus
++extern "C" {
++#  endif // __cplusplus
++
++
++//
++// Types...
++//
++
++// Handles a relayed message in the main process; "job_id" is 0 for
++// messages that do not belong to a job, and "job" is NULL when there
++// is no such job (any more)
++typedef void (*pr_child_log_cb_t)(pappl_system_t *system, pappl_job_t *job,
++				  int job_id, int level, const char *message);
++
++
++//
++// Functions...
++//
++
++extern bool	_prChildLogInChild(void);
++extern bool	_prChildLogSend(int job_id, int level, const char *message);
++extern bool	_prChildLogStart(pappl_system_t *system, pr_child_log_cb_t cb);
++
++
++//
++// C++ magic...
++//
++
++#  ifdef __cplusplus
++}
++#  endif // __cplusplus
++
++#endif // !_PAPPL_RETROFIT_CHILD_LOG_PRIVATE_H_
+diff --git a/pappl-retrofit/child-log.c b/pappl-retrofit/child-log.c
+new file mode 100644
+index 0000000..5aa3533
+--- /dev/null
++++ b/pappl-retrofit/child-log.c
+@@ -0,0 +1,270 @@
++//
++// PPD/Classic CUPS driver retro-fit Printer Application Library
++// (libpappl-retrofit) for the Printer Application Framework (PAPPL)
++//
++// child-log.c
++//
++// Log relay for forked filter processes.
++//
++// cfFilterChain() and cfFilterPOpen() run filter functions in fork()ed
++// children of the multi-threaded Printer Application, without exec().
++// Such a child must not call PAPPL's logging functions: they take
++// mutexes which another thread may have held at the time of the fork(),
++// so the child blocks forever (issue #35), and the child also rotates
++// the log file behind the parent's back (issue #34).
++//
++// Children therefore write their log messages into a pipe, and a thread
++// in the main process reads them and logs them with PAPPL.
++//
++// Copyright © 2026 by OpenPrinting.
++//
++// Licensed under Apache License v2.0.  See the file "LICENSE" for more
++// information.
++//
++
++//
++// Include necessary headers...
++//
++
++#include <pappl-retrofit/child-log-private.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <string.h>
++#include <unistd.h>
++
++
++//
++// Types...
++//
++
++typedef struct pr_child_log_hdr_s	// Header of a relayed message
++{
++  int32_t	job_id;			// Job ID or 0
++  int32_t	level;			// cf_loglevel_t
++  uint32_t	length;			// Message length (no nul)
++} pr_child_log_hdr_t;
++
++// A record must fit into PIPE_BUF bytes, so that one write() is atomic
++// and messages from concurrent children do not get mixed up
++#define PR_CHILD_LOG_MAX	(PIPE_BUF - sizeof(pr_child_log_hdr_t))
++
++
++//
++// Local globals...
++//
++
++static int		pr_child_log_fds[2] = { -1, -1 };
++					// Pipe
++static pid_t		pr_child_log_pid = 0;
++					// Process ID of the main process
++static pappl_system_t	*pr_child_log_system = NULL;
++					// System
++static pr_child_log_cb_t pr_child_log_cb = NULL;
++					// Callback for messages
++
++
++//
++// Local functions...
++//
++
++static pappl_job_t	*pr_child_log_find_job(int job_id);
++static void		pr_child_log_job_cb(pappl_printer_t *printer,
++					    void *data);
++static bool		pr_child_log_read(void *buffer, size_t length);
++static void		*pr_child_log_thread(void *data);
++
++
++//
++// '_prChildLogInChild()' - Return whether we are a child process whose
++//                          log messages have to go through the relay.
++//
++
++bool
++_prChildLogInChild(void)
++{
++  return (pr_child_log_fds[1] >= 0 && getpid() != pr_child_log_pid);
++}
++
++
++//
++// '_prChildLogSend()' - Send a log message from a child process to the
++//                       main process.  Only uses async-signal-safe calls.
++//
++
++bool					// O - `true` on success
++_prChildLogSend(int        job_id,	// I - Job ID or 0
++		int        level,	// I - cf_loglevel_t
++		const char *message)	// I - Message
++{
++  char			record[PIPE_BUF];	// Header + message
++  pr_child_log_hdr_t	hdr;		// Header
++  size_t		length;		// Message length
++  ssize_t		bytes;		// Bytes written
++
++
++  if (pr_child_log_fds[1] < 0 || !message)
++    return (false);
++
++  if ((length = strlen(message)) > PR_CHILD_LOG_MAX)
++    length = PR_CHILD_LOG_MAX;
++
++  hdr.job_id = job_id;
++  hdr.level  = level;
++  hdr.length = (uint32_t)length;
++
++  memcpy(record, &hdr, sizeof(hdr));
++  memcpy(record + sizeof(hdr), message, length);
++
++  do
++    bytes = write(pr_child_log_fds[1], record, sizeof(hdr) + length);
++  while (bytes < 0 && errno == EINTR);
++
++  return (bytes == (ssize_t)(sizeof(hdr) + length));
++}
++
++
++//
++// '_prChildLogStart()' - Create the pipe and start the relay thread.
++//
++// Call once in the main process, after creating the system.
++//
++
++bool					// O - `true` on success
++_prChildLogStart(pappl_system_t    *system,	// I - System
++		 pr_child_log_cb_t cb)		// I - Message callback
++{
++  pthread_t	tid;			// Relay thread
++
++
++  if (pr_child_log_fds[1] >= 0)
++    return (true);
++
++  if (pipe(pr_child_log_fds))
++    return (false);
++
++  // Programs exec()ed by filters (CUPS filters and backends) must not
++  // keep the pipe open
++  fcntl(pr_child_log_fds[0], F_SETFD, FD_CLOEXEC);
++  fcntl(pr_child_log_fds[1], F_SETFD, FD_CLOEXEC);
++
++  pr_child_log_system = system;
++  pr_child_log_cb     = cb;
++  pr_child_log_pid    = getpid();
++
++  if (pthread_create(&tid, NULL, pr_child_log_thread, NULL))
++  {
++    close(pr_child_log_fds[0]);
++    close(pr_child_log_fds[1]);
++    pr_child_log_fds[0] = pr_child_log_fds[1] = -1;
++    return (false);
++  }
++
++  pthread_detach(tid);
++
++  return (true);
++}
++
++
++//
++// 'pr_child_log_find_job()' - Find a job by its system-wide ID.
++//
++
++typedef struct pr_child_log_find_s	// Job search
++{
++  int		job_id;			// Job ID
++  pappl_job_t	*job;			// Job found
++} pr_child_log_find_t;
++
++static pappl_job_t *			// O - Job or `NULL`
++pr_child_log_find_job(int job_id)	// I - Job ID
++{
++  pr_child_log_find_t	find = { job_id, NULL };
++
++
++  if (job_id > 0)
++    papplSystemIteratePrinters(pr_child_log_system, pr_child_log_job_cb,
++			       &find);
++
++  return (find.job);
++}
++
++
++//
++// 'pr_child_log_job_cb()' - Look for the job on one printer.
++//
++
++static void
++pr_child_log_job_cb(
++    pappl_printer_t *printer,		// I - Printer
++    void            *data)		// I - Job search
++{
++  pr_child_log_find_t *find = (pr_child_log_find_t *)data;
++
++
++  if (!find->job)
++    find->job = papplPrinterFindJob(printer, find->job_id);
++}
++
++
++//
++// 'pr_child_log_read()' - Read exactly "length" bytes from the pipe.
++//
++
++static bool				// O - `true` on success
++pr_child_log_read(void   *buffer,	// I - Buffer
++		  size_t length)	// I - Bytes to read
++{
++  char		*ptr = (char *)buffer;	// Current position
++  ssize_t	bytes;			// Bytes read
++
++
++  while (length > 0)
++  {
++    if ((bytes = read(pr_child_log_fds[0], ptr, length)) < 0)
++    {
++      if (errno == EINTR || errno == EAGAIN)
++	continue;
++      return (false);
++    }
++    else if (bytes == 0)
++      return (false);
++
++    ptr    += bytes;
++    length -= (size_t)bytes;
++  }
++
++  return (true);
++}
++
++
++//
++// 'pr_child_log_thread()' - Log the messages of the child processes.
++//
++
++static void *				// O - Thread exit status
++pr_child_log_thread(void *data)		// I - Unused
++{
++  pr_child_log_hdr_t	hdr;		// Message header
++  char			message[PIPE_BUF + 1];
++					// Message
++
++
++  (void)data;
++
++  while (pr_child_log_read(&hdr, sizeof(hdr)))
++  {
++    if (hdr.length > PR_CHILD_LOG_MAX ||
++	!pr_child_log_read(message, hdr.length))
++      break;
++
++    message[hdr.length] = '\0';
++
++    (*pr_child_log_cb)(pr_child_log_system, pr_child_log_find_job(hdr.job_id),
++		       hdr.job_id, hdr.level, message);
++  }
++
++  return (NULL);
++}
+diff --git a/pappl-retrofit/cups-backends.c b/pappl-retrofit/cups-backends.c
+index d059b37..142ac60 100644
+--- a/pappl-retrofit/cups-backends.c
++++ b/pappl-retrofit/cups-backends.c
+@@ -16,6 +16,7 @@
+ //
+ 
+ #include <pappl-retrofit/cups-backends-private.h>
++#include <pappl-retrofit/child-log-private.h>
+ #include <pappl-retrofit/cups-side-back-channel-private.h>
+ #include <pappl-retrofit/pappl-retrofit.h>
+ #include <pappl-retrofit/libcups2-private.h>
+@@ -90,6 +91,21 @@ _prCUPSDevLog(void *data,
+   vsnprintf(buffer, sizeof(buffer), message, ap);
+   va_end(ap);
+ 
++  // In a fork()ed child (backend run by cfFilterPOpen()) we must not call
++  // PAPPL, let the main process log for us
++  if (_prChildLogInChild())
++  {
++    if (level == CF_LOGLEVEL_CONTROL)
++    {
++      buffer[sizeof(buffer) - 18] = '\0';
++      memmove(buffer + 17, buffer, strlen(buffer) + 1);
++      memcpy(buffer, "Control message: ", 17);
++      level = CF_LOGLEVEL_DEBUG;
++    }
++    _prChildLogSend(0, level, buffer);
++    return;
++  }
++
+   switch(level)
+   {
+     case CF_LOGLEVEL_CONTROL:
+diff --git a/pappl-retrofit/pappl-retrofit.c b/pappl-retrofit/pappl-retrofit.c
+index a684268..ef886b8 100644
+--- a/pappl-retrofit/pappl-retrofit.c
++++ b/pappl-retrofit/pappl-retrofit.c
+@@ -20,6 +20,7 @@
+ #endif
+ 
+ #include <pappl-retrofit/pappl-retrofit-private.h>
++#include <pappl-retrofit/child-log-private.h>
+ #include <pappl-retrofit/pappl1-private.h>
+ #include <pappl-retrofit/libcups2-private.h>
+ 
+@@ -5025,6 +5026,13 @@ _prSystemCB(pappl_len_t    num_options,	// I - Number of options
+ 
+   global_data->system = system;
+ 
++  // Filter functions run in fork()ed children which must not call PAPPL's
++  // logging functions; relay their log messages through the main process
++  if (!_prChildLogStart(system, _prChildLogCB))
++    papplLog(system, PAPPL_LOGLEVEL_WARN,
++	     "Unable to start the log relay for filter processes: %s",
++	     strerror(errno));
++
+   // Honor "private-server", as PAPPL does. Do not create any TCP
+   // listener at all, leaving only the domain socket PAPPL's mainloop
+   // creates.
+diff --git a/pappl-retrofit/print-job-private.h b/pappl-retrofit/print-job-private.h
+index bee9d3a..233f890 100644
+--- a/pappl-retrofit/print-job-private.h
++++ b/pappl-retrofit/print-job-private.h
+@@ -48,6 +48,8 @@ typedef struct pr_print_filter_function_data_s
+   char           *device_uri;                  // Printer device URI
+   pappl_job_t    *job;                         // Job
+   pr_printer_app_global_data_t *global_data;   // Global data
++  char           debug_filename[2048];         // Debug copy of the job data
++                                               // or "" (not in debug mode)
+ } pr_print_filter_function_data_t;
+ 
+ typedef struct pr_job_data_s		// Job data
+@@ -92,6 +94,11 @@ extern void   _prFreeJobData(pr_job_data_t *job_data);
+ extern int    _prJobIsCanceled(void *data);
+ extern void   _prJobLog(void *data, cf_loglevel_t level,
+ 			const char *message, ...);
++extern void   _prJobLogMessage(pappl_job_t *job, int level,
++			       const char *buf);
++extern void   _prChildLogCB(pappl_system_t *system, pappl_job_t *job,
++			    int job_id, int level, const char *message);
++extern void   _prPrepareDebugCopy(pr_print_filter_function_data_t *params);
+ extern void   _prOneBitDitherOnDraft(pappl_job_t *job,
+ 				     pappl_pr_options_t *options);
+ extern void   _prCleanDebugCopies(pr_printer_app_global_data_t *global_data);
+diff --git a/pappl-retrofit/print-job.c b/pappl-retrofit/print-job.c
+index ed37af6..682f036 100644
+--- a/pappl-retrofit/print-job.c
++++ b/pappl-retrofit/print-job.c
+@@ -20,6 +20,7 @@
+ #endif
+ 
+ #include <pappl-retrofit/print-job-private.h>
++#include <pappl-retrofit/child-log-private.h>
+ #include <pappl-retrofit/pappl-retrofit-private.h>
+ #include <pappl-retrofit/pappl1-private.h>
+ #include <pappl-retrofit/libcups2-private.h>
+@@ -1181,6 +1182,7 @@ _prFilter(
+   print_params->device_uri = job_data->device_uri;
+   print_params->job = job;
+   print_params->global_data = global_data;
++  _prPrepareDebugCopy(print_params);
+   job_data->print->function = _prPrintFilterFunction;
+   job_data->print->parameters = print_params;
+   job_data->print->name = "Backend";
+@@ -1329,13 +1331,37 @@ _prJobLog(void *data,
+   va_list arglist;
+   pappl_job_t *job = (pappl_job_t *)data;
+   char buf[1024];
+-  int page, copies;
+ 
+ 
+   va_start(arglist, message);
+   vsnprintf(buf, sizeof(buf) - 1, message, arglist);
+-  fflush(stdout);
+   va_end(arglist);
++
++  // Filter functions run in fork()ed children which must not call PAPPL,
++  // let the main process log for them
++  if (_prChildLogInChild())
++  {
++    _prChildLogSend(papplJobGetID(job), level, buf);
++    return;
++  }
++
++  fflush(stdout);
++  _prJobLogMessage(job, level, buf);
++}
++
++
++//
++// '_prJobLogMessage()' - Log a formatted filter message for a job.
++//
++
++void
++_prJobLogMessage(pappl_job_t *job,
++		 int         level,
++		 const char  *buf)
++{
++  int page, copies;
++
++
+   if (level == CF_LOGLEVEL_CONTROL)
+   {
+     if (sscanf(buf, "PAGE: %d %d", &page, &copies) == 2)
+@@ -1353,6 +1379,30 @@ _prJobLog(void *data,
+ }
+ 
+ 
++//
++// '_prChildLogCB()' - Log a message relayed from a filter process.
++//
++
++void
++_prChildLogCB(pappl_system_t *system,
++	      pappl_job_t    *job,
++	      int            job_id,
++	      int            level,
++	      const char     *message)
++{
++  if (job)
++    _prJobLogMessage(job, level, message);
++  else if (level != CF_LOGLEVEL_CONTROL)
++  {
++    if (job_id > 0)
++      papplLog(system, (pappl_loglevel_t)level, "[Job %d] %s", job_id,
++	       message);
++    else
++      papplLog(system, (pappl_loglevel_t)level, "%s", message);
++  }
++}
++
++
+ //
+ // '_prOneBitDitherOnDraft()' - If an image job is printed in
+ //                              grayscale in draft mode switch to
+@@ -1464,6 +1514,33 @@ _prCleanDebugCopies(pr_printer_app_global_data_t *global_data)
+ }
+ 
+ 
++//
++// '_prPrepareDebugCopy()' - Remove old debug copies and, in debug mode,
++//                           set the name of this job's debug copy for
++//                           _prPrintFilterFunction().  Must be called in
++//                           the main process, as it uses PAPPL.
++//
++
++void
++_prPrepareDebugCopy(pr_print_filter_function_data_t *params)
++{
++  pr_printer_app_global_data_t *global_data = params->global_data;
++
++
++  params->debug_filename[0] = '\0';
++
++  // Remove debug copies of old jobs
++  _prCleanDebugCopies(global_data);
++
++  if (papplSystemGetLogLevel(global_data->system) == PAPPL_LOGLEVEL_DEBUG)
++    // Debug copy file name (in spool directory)
++    snprintf(params->debug_filename, sizeof(params->debug_filename),
++	     "%s/debug-jobdata-%s-%d.prn", global_data->spool_dir,
++	     papplPrinterGetName(papplJobGetPrinter(params->job)),
++	     papplJobGetID(params->job));
++}
++
++
+ //
+ // '_prPrintFilterFunction()' - Print file.
+ //
+@@ -1511,33 +1588,24 @@ _prPrintFilterFunction(int inputfd,           // I - File descriptor input
+   pr_print_filter_function_data_t *params =
+     (pr_print_filter_function_data_t *)parameters;
+   pappl_device_t       *device = params->device; // PAPPL output device
+-  pappl_job_t          *job = params->job;
+-  pappl_printer_t      *printer;
+-  pr_printer_app_global_data_t *global_data = params->global_data;
+-  char                 filename[2048];        // Name for debug copy of the
+-                                              // job
+   int                  debug_fd = -1;         // File descriptor for debug copy
+ 
+ 
+   (void)inputseekable;
+ 
+-  // Remove debug copies of old jobs
+-  _prCleanDebugCopies(global_data);
+-
+-  if (papplSystemGetLogLevel(global_data->system) == PAPPL_LOGLEVEL_DEBUG)
++  // This runs in a fork()ed child, so the main process has already
++  // removed old debug copies and checked the log level for us
++  // (_prPrepareDebugCopy())
++  if (params->debug_filename[0])
+   {
+     // We are in debug mode
+-    // Debug copy file name (in spool directory)
+-    printer = papplJobGetPrinter(job);
+-    snprintf(filename, sizeof(filename), "%s/debug-jobdata-%s-%d.prn",
+-	     global_data->spool_dir, papplPrinterGetName(printer),
+-	     papplJobGetID(job));
+     if (log)
+       log(ld, CF_LOGLEVEL_DEBUG,
+ 	  "Backend: Creating debug copy of what goes to the printer: %s",
+-	  filename);
++	  params->debug_filename);
+     // Open the file
+-    debug_fd = open(filename, O_CREAT | O_WRONLY, S_IRUSR | S_IWUSR);
++    debug_fd = open(params->debug_filename, O_CREAT | O_WRONLY,
++		    S_IRUSR | S_IWUSR);
+   }
+ 
+   while ((bytes = read(inputfd, buffer, sizeof(buffer))) > 0)
+@@ -1915,6 +1983,7 @@ _prRasterPrepareJob(
+   print_params->device_uri = job_data->device_uri;
+   print_params->job = job;
+   print_params->global_data = job_data->global_data;
++  _prPrepareDebugCopy(print_params);
+   job_data->print->function = _prPrintFilterFunction;
+   job_data->print->parameters = print_params;
+   job_data->print->name = "Backend";
+diff --git a/pappl-retrofit/test_child_log.c b/pappl-retrofit/test_child_log.c
+new file mode 100644
+index 0000000..1d90851
+--- /dev/null
++++ b/pappl-retrofit/test_child_log.c
+@@ -0,0 +1,173 @@
++//
++// test_child_log.c - Unit test for the log relay of forked filter processes
++//                    (pappl-retrofit/child-log.c)
++//
++// Forks children which log through _prChildLogSend() concurrently and
++// checks that the main process receives every message intact.
++//
++// Copyright © 2026 by OpenPrinting.
++//
++// Licensed under Apache License v2.0.  See the file "LICENSE" for more
++// information.
++//
++
++#include "child-log-private.h"
++#include <limits.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++
++#define NUM_CHILDREN	8
++#define NUM_MESSAGES	200
++
++static pthread_mutex_t	lock = PTHREAD_MUTEX_INITIALIZER;
++static int		received = 0,	// Messages received
++			bad = 0,	// Garbled messages
++			long_len = -1;	// Length of the oversized message
++
++
++//
++// 'log_cb()' - Check and count a relayed message.
++//
++
++static void
++log_cb(pappl_system_t *system,
++       pappl_job_t    *job,
++       int            job_id,
++       int            level,
++       const char     *message)
++{
++  int	child, num;			// Values from the message
++  char	tail[32];			// Rest of the message
++
++
++  (void)system;
++
++  pthread_mutex_lock(&lock);
++
++  if (job_id == 999)
++    long_len = (int)strlen(message);
++  else if (job || level != 1 ||
++	   sscanf(message, "child %d message %d %31s", &child, &num,
++		  tail) != 3 ||
++	   child != job_id || strcmp(tail, "end"))
++    bad ++;
++  else
++    received ++;
++
++  pthread_mutex_unlock(&lock);
++}
++
++
++//
++// 'main()' - Run the test.
++//
++
++int
++main(void)
++{
++  int		i, j,			// Looping vars
++		status,			// Child exit status
++		ret = 0;		// Test result
++  pid_t		pid;			// Child process
++  char		message[256],		// Message
++		*longmsg;		// Message longer than PIPE_BUF
++  time_t	end;			// Timeout
++
++
++  if (_prChildLogInChild())
++  {
++    puts("FAIL relay inactive but _prChildLogInChild() is true");
++    return (1);
++  }
++
++  if (!_prChildLogStart(NULL, log_cb))
++  {
++    puts("FAIL _prChildLogStart()");
++    return (1);
++  }
++
++  if (_prChildLogInChild())
++  {
++    puts("FAIL main process thinks it is a child");
++    ret = 1;
++  }
++
++  for (i = 1; i <= NUM_CHILDREN; i ++)
++  {
++    if ((pid = fork()) == 0)
++    {
++      if (!_prChildLogInChild())
++	_exit(2);
++
++      for (j = 0; j < NUM_MESSAGES; j ++)
++      {
++	snprintf(message, sizeof(message), "child %d message %d end", i, j);
++	if (!_prChildLogSend(i, 1, message))
++	  _exit(3);
++      }
++
++      if (i == 1)
++      {
++        // Oversized messages get truncated, not split
++	longmsg = malloc(3 * PIPE_BUF);
++	memset(longmsg, 'x', 3 * PIPE_BUF - 1);
++	longmsg[3 * PIPE_BUF - 1] = '\0';
++	if (!_prChildLogSend(999, 1, longmsg))
++	  _exit(4);
++	free(longmsg);
++      }
++
++      _exit(0);
++    }
++    else if (pid < 0)
++    {
++      perror("fork");
++      return (1);
++    }
++  }
++
++  for (i = 0; i < NUM_CHILDREN; i ++)
++  {
++    if (wait(&status) < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
++    {
++      printf("FAIL child exited with status %d\n", status);
++      ret = 1;
++    }
++  }
++
++  // Wait for the relay thread to catch up
++  for (end = time(NULL) + 10; time(NULL) < end;)
++  {
++    pthread_mutex_lock(&lock);
++    i = received + bad + (long_len >= 0);
++    pthread_mutex_unlock(&lock);
++
++    if (i >= NUM_CHILDREN * NUM_MESSAGES + 1)
++      break;
++
++    usleep(10000);
++  }
++
++  pthread_mutex_lock(&lock);
++  printf("%s %d/%d messages relayed, %d garbled\n",
++	 received == NUM_CHILDREN * NUM_MESSAGES && !bad ? "PASS" : "FAIL",
++	 received, NUM_CHILDREN * NUM_MESSAGES, bad);
++  if (received != NUM_CHILDREN * NUM_MESSAGES || bad)
++    ret = 1;
++
++  if (long_len <= 0 || long_len >= PIPE_BUF)
++  {
++    printf("FAIL oversized message: length %d\n", long_len);
++    ret = 1;
++  }
++  else
++    printf("PASS oversized message truncated to %d bytes\n", long_len);
++  pthread_mutex_unlock(&lock);
++
++  return (ret);
++}
