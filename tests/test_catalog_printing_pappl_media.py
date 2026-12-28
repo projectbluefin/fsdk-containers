@@ -1,0 +1,39 @@
+"""The PAPPL media validation backport must keep its changes to the upstream fix."""
+
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).parents[1]
+ELEMENT = ROOT / "elements" / "printing" / "pappl.bst"
+PATCH = ROOT / "patches" / "printing" / "pappl" / "security-4-job-attribute-groups.patch"
+
+
+class PapplMediaValidationPatchTests(unittest.TestCase):
+    def setUp(self):
+        track = re.search(r"^  track: (\S+)$", ELEMENT.read_text(), re.M).group(1)
+        if track != "v1.4.13":
+            self.skipTest(f"PAPPL moved to {track}; see pappl-media-validation.md")
+        self.added = "\n".join(
+            line[1:] for line in PATCH.read_text().splitlines() if line.startswith("+")
+        )
+
+    def test_media_check_keeps_earlier_failures(self):
+        self.assertNotRegex(self.added, r"valid = valid_media_(size|col)\(")
+        self.assertIn("if (!valid_media_size(client, attr, exact))", self.added)
+        self.assertIn("if (!valid_media_col(client, media_col, exact))", self.added)
+
+    def test_ignored_media_removes_unchecked_duplicates(self):
+        self.assertIn(
+            "while ((media = ippFindAttribute(client->request, name, IPP_TAG_ZERO)) != NULL)",
+            self.added,
+        )
+
+    def test_size_name_is_checked_before_dimensions(self):
+        body = self.added[self.added.rindex("\nvalid_media_size(") :]
+        self.assertLess(body.index('"media-size-name", IPP'), body.index('"media-size", IPP'))
+
+
+if __name__ == "__main__":
+    unittest.main()
