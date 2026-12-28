@@ -179,13 +179,10 @@ config:
     # ecpg is the embedded-SQL precompiler + its client libraries: build
     # tooling for ECPG applications, not needed to run the server.
     - rm -f "%{install-root}/usr/bin/ecpg" "%{install-root}/usr/lib/libecpg"* "%{install-root}/usr/lib/libpgtypes"*
-    # PGDATA scaffold (#120 non-root contract). Only the mkdir survives the
-    # BuildBarn remote-execution grid: REAPI action outputs do not record
-    # uid/gid and normalize directory modes, so chmod 0700 / chown 65532
-    # here are silently lost (verified: checked-out artifact shows
-    # 0755 root-ish). Ownership and mode must be (re)applied in the OCI
-    # script stage, which runs in-sandbox when build-oci materializes the
-    # layer tar: chmod 0700 + chown 65532:65532 /layer/var/lib/postgresql/data
-    # there. A runtime volume mount still needs matching fsGroup or a chown
-    # at provision time.
-    - mkdir -p "%{install-root}/var/lib/postgresql/data"
+    # PGDATA parent scaffold (#120 non-root contract, #779). Do not create
+    # var/lib/postgresql/data here: neither REAPI nor the BuildStream OCI
+    # sandbox can chown to UID 65532 (EINVAL), and PostgreSQL refuses a
+    # PGDATA directory owned by another user. Ship only the parent directory
+    # and make it writable (0777) in catalog/postgres.yaml's slim.extra so
+    # PGDATA (data/) can be created or mounted owned by UID 65532 (mode 0700).
+    - mkdir -p "%{install-root}/var/lib/postgresql"
