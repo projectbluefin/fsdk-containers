@@ -31,7 +31,7 @@ Supporting workflows, none of which touch publication:
 | `ci-alert.yml` | completed `Build images`, `Printing base bundle`, `Printing runtime layer`, `Vulnerability Scan`, `GHCR cleanup`, `Auto-update FSDK`, or `Verify brew nspawn image` push or schedule run on `main` | on failure reopens that workflow's CI alert issue listing `failure`/`cancelled`/`timed_out` jobs (excluding `skipped` jobs); ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
 | `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch (pushes via `scripts/git-push-token.sh`) |
 | `refresh-bst-refs.yml` | `pull_request` touching `elements/**/*.bst`, `workflow_dispatch` (same-repo PR number) | runs `bst source track` for a version bump Renovate cannot resolve a `ref:` for, and pushes the recomputed refs back onto the PR branch with an inline masked push (never a script from the PR checkout). Three jobs: `resolve`, `track` (runs PR code, names no secret) and `push` (fresh runner, holds the app key, applies the refs as a patch and refuses anything but edits to existing elements). The only workflow here that writes to a branch |
-| `brew-nspawn.yml` | relevant brew/shared-input PRs, weekly, dispatch | PR source/seed behavioral tests and native artifact inspection; native x86_64/aarch64 `just verify-brew-boot` (both formats and offline user scopes) weekly/on demand |
+| `brew-nspawn.yml` | PRs and pushes to `main` matching brew/shared-input paths, weekly, dispatch | Source/seed tests on every run, native artifact inspection on PRs, native x86_64/aarch64 `just verify-brew-boot` (both formats and offline user scopes) on pushes, weekly and on demand |
 | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, four-hour reconciliation at minute 17, Sunday 03:17 UTC label sync, dispatch, repository-config push | Prow slash commands (`/kind`, `/area`, `/hold`, `/lgtm`, `/approve`, `/triage`, `/priority`), reviewers/approvers from `OWNERS`, and label sync; `lgtm` on events, `sweep lgtm` on reconciliation |
 
 The four-hour merge backstop trades lower scheduled runner use for up to four
@@ -188,9 +188,11 @@ and [Control concurrency of workflows and
 jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 
 `brew-nspawn` (raw EROFS machine + compatible rootfs tar) is verified by
-`.github/workflows/brew-nspawn.yml`: behavioral unit tests and native artifact
-inspection for relevant PRs, plus two-architecture artifact and offline boot
-checks weekly/on demand. Its paths filter covers brew sources, the base stack,
+`.github/workflows/brew-nspawn.yml`: source/seed tests run on every trigger.
+Relevant PRs also run native artifact inspection. Pushes to `main` that match
+the same paths, including merges, run artifact and offline boot checks on
+x86_64 and aarch64. The weekly schedule and manual runs also run these checks.
+The path filter covers brew sources, the base stack,
 junctions, plugins, includes, patches, verification scripts/tests, project
 configuration, `just/brew.just`, `just/bst.just`, and workflow; unrelated OCI-only edits skip it.
 Artifact inspection does not need a systemd host; the boot check requires

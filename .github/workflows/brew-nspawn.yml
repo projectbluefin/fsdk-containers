@@ -2,7 +2,8 @@ name: Verify brew nspawn image
 
 # Non-distroless machine lane, separate from OCI publication. Relevant PRs
 # exercise source/seed contracts and build/inspect both artifact formats;
-# native two-architecture offline boot checks stay weekly/on demand.
+# native offline boot checks on both architectures run on matching pushes
+# to main, weekly and on demand.
 on:
   schedule:
     - cron: "30 4 * * 1"
