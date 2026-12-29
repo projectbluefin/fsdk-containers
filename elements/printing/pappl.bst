@@ -19,8 +19,9 @@ sources:
 # b96c430, not yet in a release (newest upstream tag is v1.4.13). Drop the patch
 # once a release containing b96c430 is pinned.
 # The security-*.patch files are upstream v1.4.x fixes for crashes and hangs a
-# print client can trigger, also not in a release yet. Drop them with the next
-# release (v1.4.14). The commits are listed in
+# print client can trigger, also not in a release yet. Drop 1 to 3 once a release
+# containing their commits is pinned. security-4 has local changes, so check it
+# against the new release first. The commits and the check are in
 # docs/skills/printing-base/references/pappl-security-backports.md.
 - kind: patch_queue
   path: patches/printing/pappl
