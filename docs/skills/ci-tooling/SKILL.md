@@ -274,16 +274,6 @@ Pushes made with the default `GITHUB_TOKEN` do **not** trigger other GitHub Acti
        ref: ${{ github.event.client_payload.ref || github.sha }}
    ```
 
-### One publish run, one commit
-
-`build.yml` passes `github.sha`, never `github.ref`, to checkouts and to
-`oci-images.yml`. A branch name resolves when each job starts, so a merge during
-a long build would give the SBOM job different source than the build jobs. The
-`oci-images.yml` concurrency group stays keyed on the branch so that two commits
-cannot publish one image at once. Because a re-run keeps its old commit, the
-`manifest` job refuses to publish on a re-run once `main` has moved; start a new
-`build.yml` run instead.
-
 ### The CI job budget — 60 concurrent jobs, org-wide
 
 **The constraint is concurrency, not the 256-job matrix limit.** This trips people up because
@@ -506,4 +496,4 @@ any batching of the publish path must loop `oras`/`cosign` in shell instead
 
 - [`references/retrying-registry-publishing.md`](references/retrying-registry-publishing.md) — Retry transient errors while publishing shared registry artifacts.
 - [`references/workflow-structure.md`](references/workflow-structure.md) — CI Tooling — Workflow Structure
-- [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations
+- [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations; one publish run, one commit

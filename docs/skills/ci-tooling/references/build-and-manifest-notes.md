@@ -95,3 +95,13 @@ The general rules for multi-asset transactional publication:
 
 Never paper over any of this with `continue-on-error`: a half-published
 release looks like success to consumers and is worse than a clean failure.
+
+## One publish run, one commit
+
+`build.yml` passes `github.sha`, never `github.ref`, to checkouts and to
+`oci-images.yml`. A branch name resolves when each job starts, so a merge during
+a long build would give the SBOM job different source than the build jobs. The
+`oci-images.yml` concurrency group stays keyed on the branch so that two commits
+cannot publish one image at once. Because a re-run keeps its old commit, the
+`manifest` job refuses to publish on a re-run once `main` has moved; start a new
+`build.yml` run instead.
