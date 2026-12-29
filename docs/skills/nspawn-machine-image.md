@@ -160,9 +160,10 @@ Ruby and shell-level prefix command nonroot, checks logind/user@1001, exercises
 guest user services including exit 37, and verifies UID 1001 prefix writes.
 It requires root; `machinectl shell` is not an assertion transport.
 
-`.github/workflows/brew-nspawn.yml` runs source/seed behavioral tests and native
-`just verify-brew` artifact inspection for relevant PRs. Full native
-x86_64/aarch64 artifact+offline boot checks run weekly/on demand. Keep these
+`.github/workflows/brew-nspawn.yml` runs source/seed behavioral tests on every run.
+Relevant PRs also run native `just verify-brew` artifact inspection. Full native
+x86_64/aarch64 artifact and offline boot checks run on matching pushes to
+`main` (including merges), weekly and on demand. Keep these
 separate: adding a boot-only job must not remove the existing PR artifact gate.
 Nothing publishes these machine files through the OCI image matrix.
 
@@ -170,7 +171,7 @@ Nothing publishes these machine files through the OCI image matrix.
 build recipe. Only fetching is retried; the actual producer build runs once,
 so deterministic build failures are not hidden behind repeated builds.
 
-The PR paths filter covers brew sources and shared build inputs: the base stack,
+The PR and push path filters cover brew sources and shared build inputs: the base stack,
 FSDK and GNOME/plugin junctions, `include/**`, `patches/**`, `project.conf`,
 `just/brew.just`, the shared builder pin and wrapper (`just/bst.just`), and the
 workflow itself. Include the authenticated source plugin,
