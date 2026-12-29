@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       ref:
-        description: Git ref to check out (supports repository_dispatch client_payload.ref).
+        description: Commit to check out (or the branch named by repository_dispatch client_payload.ref).
         required: true
         type: string
     secrets:
@@ -29,7 +29,9 @@ concurrency:
   # Serialize only conflicting publication for this ref/image; other targets
   # remain free to build, verify, sign, and publish in parallel. github.* is
   # the caller's context, so this cancels only for pull requests (see build.yml).
-  group: oci-image-${{ inputs.ref }}-${{ inputs.image }}
+  # Keyed on the branch, not inputs.ref: that is a commit, and two commits'
+  # runs must still not publish the same image at once.
+  group: oci-image-${{ github.event.client_payload.ref || github.ref }}-${{ inputs.image }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -112,6 +114,22 @@ jobs:
       attestations: write
       id-token: write # Required for Sigstore keyless signing
     steps:
+      # A re-run keeps its original commit. Once main has moved on, publishing
+      # it could move the rolling tag back to older content.
+      - name: Refuse to publish a superseded commit on re-run
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          TIP="$(gh api "repos/${REPO}/commits/main" --jq .sha)"
+          if [[ "${TIP}" != "${COMMIT}" ]]; then
+            echo "ERROR: main is at ${TIP}, this run is for ${COMMIT}. Start a new run of build.yml instead." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}

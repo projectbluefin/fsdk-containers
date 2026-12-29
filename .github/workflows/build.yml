@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.client_payload.ref || github.ref }}
+          ref: ${{ github.event.client_payload.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
@@ -119,7 +119,9 @@ jobs:
       id-token: write
     with:
       image: ${{ matrix.image }}
-      ref: ${{ github.event.client_payload.ref || github.ref }}
+      # A commit, not a branch: every job of the run must build, describe and
+      # sign the same source, even when main moves during a long build.
+      ref: ${{ github.event.client_payload.ref || github.sha }}
     secrets:
       CASD_CLIENT_KEY: ${{ secrets.CASD_CLIENT_KEY }}
       ARTIFACT_HUB_KEY_ID: ${{ secrets.ARTIFACT_HUB_KEY_ID }}

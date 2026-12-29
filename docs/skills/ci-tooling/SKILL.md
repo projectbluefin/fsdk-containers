@@ -271,8 +271,18 @@ Pushes made with the default `GITHUB_TOKEN` do **not** trigger other GitHub Acti
    ```yaml
    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
      with:
-       ref: ${{ github.event.client_payload.ref || github.ref }}
+       ref: ${{ github.event.client_payload.ref || github.sha }}
    ```
+
+### One publish run, one commit
+
+`build.yml` passes `github.sha`, never `github.ref`, to checkouts and to
+`oci-images.yml`. A branch name resolves when each job starts, so a merge during
+a long build would give the SBOM job different source than the build jobs. The
+`oci-images.yml` concurrency group stays keyed on the branch so that two commits
+cannot publish one image at once. Because a re-run keeps its old commit, the
+`manifest` job refuses to publish on a re-run once `main` has moved; start a new
+`build.yml` run instead.
 
 ### The CI job budget — 60 concurrent jobs, org-wide
 
