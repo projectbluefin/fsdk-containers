@@ -3,7 +3,7 @@ avoid regressions and a crash in the upstream version. The differences are in
 docs/skills/printing-base/references/pappl-media-validation.md.
 
 diff --git a/pappl/printer-ipp.c b/pappl/printer-ipp.c
-index cbb1a11..bc21035 100644
+index cbb1a11..91c1def 100644
 --- a/pappl/printer-ipp.c
 +++ b/pappl/printer-ipp.c
 @@ -46,6 +46,9 @@ static void		ipp_set_printer_attributes(pappl_client_t *client);
@@ -314,7 +314,17 @@ index cbb1a11..bc21035 100644
      else if (ippGetInteger(attr, 0) < IPP_ORIENT_PORTRAIT || ippGetInteger(attr, 0) > IPP_ORIENT_NONE)
      {
        if (exact)
-@@ -2328,6 +2305,11 @@ valid_job_attributes(
+@@ -2313,7 +2290,8 @@ valid_job_attributes(
+       else
+       {
+ 	_papplClientRespondIPPIgnored(client, attr);
+-	ippDeleteAttribute(client->request, attr);
++	while ((attr = ippFindAttribute(client->request, "orientation-requested", IPP_TAG_ZERO)) != NULL)
++	  ippDeleteAttribute(client->request, attr);
+       }
+     }
+   }
+@@ -2328,6 +2306,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -326,7 +336,7 @@ index cbb1a11..bc21035 100644
    }
  
    if ((attr = ippFindAttribute(client->request, "print-color-mode", IPP_TAG_ZERO)) != NULL)
-@@ -2340,6 +2322,11 @@ valid_job_attributes(
+@@ -2340,6 +2323,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -338,7 +348,7 @@ index cbb1a11..bc21035 100644
      else if (!(value & client->printer->driver_data.color_supported))
      {
        if (exact)
-@@ -2362,6 +2349,11 @@ valid_job_attributes(
+@@ -2362,6 +2350,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -350,7 +360,7 @@ index cbb1a11..bc21035 100644
      else if (!_papplContentValue(ippGetString(attr, 0, NULL)))
      {
        if (exact)
-@@ -2386,6 +2378,11 @@ valid_job_attributes(
+@@ -2386,6 +2379,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -362,7 +372,7 @@ index cbb1a11..bc21035 100644
      else if (client->printer->driver_data.darkness_supported == 0)
      {
        if (exact)
-@@ -2408,6 +2405,11 @@ valid_job_attributes(
+@@ -2408,6 +2406,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -374,7 +384,7 @@ index cbb1a11..bc21035 100644
    }
  
    if ((attr = ippFindAttribute(client->request, "print-scaling", IPP_TAG_ZERO)) != NULL)
-@@ -2417,6 +2419,11 @@ valid_job_attributes(
+@@ -2417,6 +2420,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -386,7 +396,7 @@ index cbb1a11..bc21035 100644
    }
  
    if ((attr = ippFindAttribute(client->request, "print-speed", IPP_TAG_ZERO)) != NULL)
-@@ -2428,6 +2435,11 @@ valid_job_attributes(
+@@ -2428,6 +2436,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -398,7 +408,7 @@ index cbb1a11..bc21035 100644
      else if (value < client->printer->driver_data.speed_supported[0] || value > client->printer->driver_data.speed_supported[1] || client->printer->driver_data.speed_supported[1] == 0)
      {
        if (exact)
-@@ -2456,6 +2468,11 @@ valid_job_attributes(
+@@ -2456,6 +2469,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -410,7 +420,7 @@ index cbb1a11..bc21035 100644
      else
      {
        for (i = 0; i < (cups_len_t)client->printer->driver_data.num_resolution; i ++)
-@@ -2490,6 +2507,11 @@ valid_job_attributes(
+@@ -2490,6 +2508,11 @@ valid_job_attributes(
        papplClientRespondIPPUnsupported(client, attr);
        valid = false;
      }
@@ -422,7 +432,7 @@ index cbb1a11..bc21035 100644
      else if (!(value & client->printer->driver_data.sides_supported))
      {
        if (exact)
-@@ -2509,3 +2531,303 @@ valid_job_attributes(
+@@ -2509,3 +2532,303 @@ valid_job_attributes(
  
    return (valid);
  }

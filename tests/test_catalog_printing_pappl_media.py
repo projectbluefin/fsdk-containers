@@ -42,6 +42,12 @@ class PapplMediaValidationPatchTests(unittest.TestCase):
             1,
         )
 
+    def test_ignored_orientation_removes_unchecked_duplicates(self):
+        self.assertRegex(
+            self.added,
+            r'while \(\(attr = ippFindAttribute\(client->request, "orientation-requested", IPP_TAG_ZERO\)\) != NULL\)\n\s+ippDeleteAttribute\(client->request, attr\);',
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
