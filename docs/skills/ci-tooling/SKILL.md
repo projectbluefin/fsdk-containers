@@ -271,7 +271,7 @@ Pushes made with the default `GITHUB_TOKEN` do **not** trigger other GitHub Acti
    ```yaml
    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
      with:
-       ref: ${{ github.event.client_payload.ref || github.ref }}
+       ref: ${{ github.event.client_payload.ref || github.sha }}
    ```
 
 ### The CI job budget — 60 concurrent jobs, org-wide
@@ -496,4 +496,4 @@ any batching of the publish path must loop `oras`/`cosign` in shell instead
 
 - [`references/retrying-registry-publishing.md`](references/retrying-registry-publishing.md) — Retry transient errors while publishing shared registry artifacts.
 - [`references/workflow-structure.md`](references/workflow-structure.md) — CI Tooling — Workflow Structure
-- [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations
+- [`references/build-and-manifest-notes.md`](references/build-and-manifest-notes.md) — CI Tooling — Build-time Deps and Manifest Annotations; one publish run, one commit
