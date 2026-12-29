@@ -22,6 +22,10 @@ It carries upstream `48463f7` and `bcec0cf`, with these changes in
   size with an unknown name still crashes it.
 - `job-impressions` is accepted in the operation group as well as the job group.
   RFC 8011 and CUPS put it in the operation group, which upstream refuses.
+- Ignoring an out-of-range `orientation-requested` deletes every copy in the
+  request, not only the first. Otherwise an unchecked duplicate reaches
+  `pappl/job-process.c`, which indexes its 5-entry `orientations[]` array
+  directly with `orientation_requested - IPP_ORIENT_PORTRAIT`.
 
 ## When moving the pin
 
