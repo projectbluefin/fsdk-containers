@@ -36,6 +36,7 @@ applications (ghostscript, gutenprint, hplip, ps). It is a `kind: stack` of:
 `pappl-retrofit.bst` pins a reviewed master commit and only moves by hand. Before
 moving it or libcupsfilters, or when a print job hangs at "processing", read
 [pappl-retrofit pin and fork hazards](printing-base/references/pappl-retrofit.md).
+Before moving `pappl.bst`, read [PAPPL media validation](printing-base/references/pappl-media-validation.md).
 
 Opt-in elements outside `base.bst`:
 - `printing/foomatic-db.bst`: FSDK `components/foomatic-db.bst` stack. Built
