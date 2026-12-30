@@ -181,6 +181,10 @@ and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-laye
   digests must already verify against this exact workflow/ref **before** copying
   aliases; never bless an unsigned registry image with a new workflow signature.
   Only freshly built/pushed content is eligible for new signing.
+- For a new key, push only `<arch>-run-<run_id>`, sign its digest, then copy that
+  digest to the keyed tag. Creating the keyed tag before signing would let a
+  Sigstore outage leave it unsigned, and the rule above would then fail every
+  later run with that key until someone deleted the tag (#815).
 - Key tags must be retained. `ghcr-cleanup.yml` prunes only the run-/test-
   tags (index and per-arch) once they are older than 14 days (#376).
 
@@ -459,36 +463,11 @@ in this repository that executes the fragment; `just catalog-check` and
 
 ## Consumer CI wiring — the junction tracker
 
-Each consumer carries one `update-base.yml`: it runs
-`just bst source track fsdk-containers.bst`, rewrites the junction `ref:`, and
-opens or refreshes the bump PR. It writes with a Mergeraptor installation
-token, never `GITHUB_TOKEN` — a PR opened with the latter runs no checks at all.
-
-All four printer apps are **forks** of `OpenPrinting/*`, and that is what breaks
-the mint there. With only `app-id`/`private-key`, `create-github-app-token`
-resolves the installation through `GET /repos/{owner}/{repo}/installation`,
-which 404s on a fork (`Not Found -
-get-a-repository-installation-for-the-authenticated-app`) even though the app is
-installed org-wide and `mergeraptor[bot]` is already opening Renovate PRs in
-that same repo. Pass `owner:` — and *only* `owner:`:
-
-```yaml
-- name: Mint Mergeraptor token
-  id: app-token
-  uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-  with:
-    app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
-    private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
-    owner: ${{ github.repository_owner }}
-    permission-contents: write
-    permission-pull-requests: write
-```
-
-`owner:` + `repositories:` does not fix it: as soon as `repositories:` is set
-the action is back on the per-repository endpoint and 404s the same way.
-`owner:` alone mints for the whole installation, so the `permission-*` inputs
-are what keep the token narrow. No org-admin change is needed. Symptom,
-evidence and the four affected repos: #331.
+Each consumer's `update-base.yml` bumps the `fsdk-containers.bst` junction with a
+Mergeraptor token, never `GITHUB_TOKEN`. The printer apps are forks, so mint it
+with `owner:` and *only* `owner:`; adding `repositories:` makes the mint 404.
+See [consumer junction tracker](printing-base/references/consumer-junction-tracker.md)
+for the workflow step, the cause, and the evidence (#331).
 
 ## Consumer CI runners: keep BuildStream jobs on ubuntu-24.04
 
