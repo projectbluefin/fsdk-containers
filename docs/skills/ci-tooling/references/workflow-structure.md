@@ -114,9 +114,8 @@ any job started (replaced by a newer push) is ignored. It fetches every jobs
 API page to count all jobs and records only `failure`, `cancelled`, and
 `timed_out` job links — never `skipped`. GitHub's Jobs and Check Runs APIs
 report `conclusion: "skipped"` with `steps: []` and null `output` fields
-alike whether a job's own `if:` excluded it (such as PR-only `verify` in
-`printing-runtime-layer.yml` or the six PR-gate jobs in `build.yml` on every
-`main` run) or an upstream `needs:` failed, and any failed/cancelled/timed-out
+alike whether a job's own `if:` excluded it (such as the PR-only gate jobs
+in `ci.yml`, e.g. `pr-build-printing`, on every `main` run) or an upstream `needs:` failed, and any failed/cancelled/timed-out
 run already has at least one root-cause job with one of those three
 conclusions. A failed jobs lookup prevents any issue mutation.
 On success it closes the same issue (if open) with a
