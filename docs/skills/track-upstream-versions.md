@@ -52,7 +52,7 @@ URL. **Neither tool can do this alone**, so we run both:
 |---|---|---|
 | 1. Discover | Renovate custom manager | Bumps the version, opens a PR |
 | 2. Refresh | `.github/workflows/refresh-bst-refs.yml` | Runs `bst source track` on the changed elements, pushes the corrected `ref:` back onto the PR branch |
-| 3. Prove | `build.yml` | `just verify` must pass before merge |
+| 3. Prove | `ci.yml` (`pr-build-oci` job) | `just verify` must pass before merge |
 
 For `kind: git_repo` sources, `bst source track` resolves `track:` to a commit, so step 2
 covers those too.
