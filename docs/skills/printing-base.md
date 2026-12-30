@@ -181,6 +181,10 @@ and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-laye
   digests must already verify against this exact workflow/ref **before** copying
   aliases; never bless an unsigned registry image with a new workflow signature.
   Only freshly built/pushed content is eligible for new signing.
+- For a new key, push only `<arch>-run-<run_id>`, sign its digest, then copy that
+  digest to the keyed tag. Creating the keyed tag before signing would let a
+  Sigstore outage leave it unsigned, and the rule above would then fail every
+  later run with that key until someone deleted the tag (#815).
 - Key tags must be retained. `ghcr-cleanup.yml` prunes only the run-/test-
   tags (index and per-arch) once they are older than 14 days (#376).
 

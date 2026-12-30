@@ -84,6 +84,8 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                 "    if '@' not in ref and ref.rsplit(':', 1)[-1] not in tags():\n"
                 "        sys.exit(1)\n"
                 "    print(json.dumps({'Digest': 'sha256:' + 'a' * 64}))\n"
+                "elif name == 'cosign' and args[0] == 'sign' and os.environ.get('FAIL_SIGN'):\n"
+                "    sys.exit(1)\n"
                 "elif name == 'cosign' and args[0] == 'verify':\n"
                 "    if not (os.environ.get('SIGNED_IDENTITY') == args[args.index('--certificate-identity') + 1] or any(c[:2] == ['cosign', 'sign'] for c in prior)):\n"
                 "        sys.exit(1)\n"
@@ -175,7 +177,7 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
                              for call in calls))
 
     def test_build_push_pushes_and_signs_when_key_tag_missing(self):
-        """When KEY_TAG is not yet published, build job must podman push all tags and sign."""
+        """A new key is signed under its per-run tag before the keyed tag is created."""
         script = _step_script("build", "Push architecture image and sign")
         key_tag = "x86_64-" + "b" * 64
         tags = f"x86_64-run-42 {key_tag}"
@@ -184,9 +186,33 @@ class PrintingRuntimeLayerContractTests(unittest.TestCase):
             "refs/heads/main",
             extra_env={"KEY_TAG": key_tag, "TAGS": tags},
         )
-        pushes = [call for call in calls if call[:2] == ["podman", "push"]]
-        self.assertEqual(len(pushes), 2)
+        repo = "example.invalid/printing"
+        digest = f"{repo}@sha256:" + "a" * 64
+        writes = [(*call[:2], call[-1]) for call in calls
+                  if call[:2] in (["podman", "push"], ["cosign", "sign"], ["skopeo", "copy"])]
+        self.assertEqual(writes, [
+            ("podman", "push", f"{repo}:x86_64-run-42"),
+            ("cosign", "sign", digest),
+            ("skopeo", "copy", f"docker://{repo}:{key_tag}"),
+        ])
+        copy = next(call for call in calls if call[:2] == ["skopeo", "copy"])
+        self.assertIn("--preserve-digests", copy)
+        self.assertEqual(copy[-2], f"docker://{digest}")
+
+    def test_failed_signature_leaves_no_keyed_tag(self):
+        """An unsigned keyed tag would make every later run with that key fail (#815)."""
+        script = _step_script("build", "Push architecture image and sign")
+        key_tag = "x86_64-" + "b" * 64
+        calls = self._run_script(
+            script, "refs/heads/main", expect_failure=True,
+            extra_env={"KEY_TAG": key_tag, "TAGS": f"x86_64-run-42 {key_tag}",
+                       "FAIL_SIGN": "1"},
+        )
         self.assertTrue(any(call[:2] == ["cosign", "sign"] for call in calls))
+        writes = [call for call in calls
+                  if call[:2] in (["podman", "push"], ["skopeo", "copy"])]
+        self.assertEqual([call[-1] for call in writes],
+                         ["example.invalid/printing:x86_64-run-42"])
 
     def test_publish_scripts_fail_when_signing_is_removed(self):
         """Dropping `cosign sign` must make verification, and the job, fail."""

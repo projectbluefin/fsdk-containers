@@ -143,16 +143,21 @@ jobs:
             done
           else
             IMAGE_ID="$(podman pull -q oci:.build-out)"
-            FIRST_TAG=""
-            for tag in ${TAGS}; do
-              scripts/retry-backoff.sh podman push "${IMAGE_ID}" "${LAYER_REPO}:${tag}"
-              echo "==> pushed ${LAYER_REPO}:${tag}"
-              if [[ -z "${FIRST_TAG}" ]]; then
-                FIRST_TAG="${tag}"
-              fi
-            done
-            DIGEST="$(skopeo inspect --authfile "${AUTH}" "docker://${LAYER_REPO}:${FIRST_TAG}" | jq -r '.Digest')"
+            # Push only the per-run tag (always first in TAGS) until the digest is
+            # signed. The keyed tag must never name an unsigned image: the branch
+            # above refuses to sign one, so every later run with this key would fail.
+            RUN_TAG="${TAGS%% *}"
+            scripts/retry-backoff.sh podman push "${IMAGE_ID}" "${LAYER_REPO}:${RUN_TAG}"
+            echo "==> pushed ${LAYER_REPO}:${RUN_TAG}"
+            DIGEST="$(skopeo inspect --authfile "${AUTH}" "docker://${LAYER_REPO}:${RUN_TAG}" | jq -r '.Digest')"
             scripts/retry-backoff.sh cosign sign -y "${LAYER_REPO}@${DIGEST}"
+            for tag in ${TAGS}; do
+              if [[ "${tag}" == "${RUN_TAG}" ]]; then
+                continue
+              fi
+              scripts/retry-backoff.sh skopeo copy --authfile "${AUTH}" --preserve-digests "docker://${LAYER_REPO}@${DIGEST}" "docker://${LAYER_REPO}:${tag}"
+              echo "==> copied ${LAYER_REPO}@${DIGEST} -> ${LAYER_REPO}:${tag}"
+            done
           fi
           for tag in ${TAGS}; do
             scripts/retry-backoff.sh cosign verify \
