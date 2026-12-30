@@ -188,20 +188,6 @@ and `workflow_dispatch` to publish `ghcr.io/projectbluefin/printing-runtime-laye
 - Key tags must be retained. `ghcr-cleanup.yml` prunes only the run-/test-
   tags (index and per-arch) once they are older than 14 days (#376).
 
-Pull-request build coverage: `just changed-targets` never selects a target for
-`elements/printing/`, because `elements/targets.json` lists only the distroless
-GHCR images, so `pr-build-oci` is skipped for printing-only changes. This
-workflow's `verify` job is the pull-request build gate for printing elements
-instead. It triggers on `elements/**` and builds
-`oci/printing-runtime-layer.bst`, so it builds from source every uncached element
-in that closure: `printing/base.bst` (PAPPL, pappl-retrofit, CUPS and the rest
-of the devel stack), `printing/runtime-stack.bst`,
-`printing/entrypoint-common.bst` and `printing/runtime-layer.bst`.
-`printing/foomatic-db.bst` and `printing/mutool.bst` are outside that closure
-and no pull-request job builds them: run
-`just bst build printing/foomatic-db.bst printing/mutool.bst` locally before
-moving their refs.
-
 `just printing-runtime-layer-key` (and `just printing-base-key`) prints the
 host-arch key through `scripts/bst-key.sh`. That helper retries a `bst show`
 whose junction fetch fails -- `--network-retries` does not cover those -- and
