@@ -3,7 +3,7 @@ name: Printing runtime layer
 # Builds oci/printing-runtime-layer.bst -- the shared, slimmed printing
 # runtime (CUPS, cups-filters, ghostscript, PAPPL, python3, bash) -- and
 # publishes it as an OCI base layer: ghcr.io/<owner>/printing-runtime-layer.
-# Pull requests build and smoke-test in build.yml (`pr-build-printing`, gated
+# Pull requests build and smoke-test in ci.yml (`pr-build-printing`, gated
 # by `printing_paths` in elements/targets.json and required via `PR builds`),
 # without registry or OIDC permissions. Publication runs only on main pushes,
 # schedules, and explicit dispatches. Consumer contract: docs/skills/printing-base.md.
