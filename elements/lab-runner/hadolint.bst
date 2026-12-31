@@ -10,7 +10,7 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-releases depName=hadolint/hadolint
-  hadolint_version: v2.17.0
+  hadolint_version: v2.20.0
 
 sources:
 - kind: remote
