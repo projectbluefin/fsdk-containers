@@ -173,10 +173,25 @@ To generate SBOMs for multiple images efficiently and correctly in CI:
 `vulnerability-scan.yml` consumes what this pipeline publishes: it resolves the
 manifest-list digest with `skopeo`, finds the SPDX referrer with `oras discover
 --format json` (the referrer list is `.referrers[]`), pulls it, and scans it
-with Grype. This is the only scan shape that works here — a rootfs scanner sees
-one package or none. It also means a break in SBOM attachment silently degrades
+with Grype. This is the only way to see system components here, because there is
+no RPM or dpkg database. It also means a break in SBOM attachment silently degrades
 scanning, so treat a "no SPDX SBOM referrer found" warning as a publish bug,
 not a scanner quirk.
+
+The SBOM has one entry per BuildStream element, so it lists nothing compiled into
+a prebuilt program. A second Grype pass reads the image by digest
+(`registry:` [source](https://github.com/anchore/grype#supported-sources)) and
+uploads under `grype-programs-<image>`. Its limits, measured with Grype 0.122.1
+on `lab-runner:26.08`:
+
+- A Go binary with no module list in its build info (`virtctl`) is not listed
+  at all. An empty result does not clear it.
+- Grype drops advisories whose vulnerable symbols are absent from the binary.
+  `govulncheck -mode=binary` cannot do that on a stripped binary and reports by
+  Go version instead: 47 advisories for `actionlint`, which does not link
+  `net/http` or `crypto/tls`, against none from Grype. Compare with care.
+- It also matches `curl`, `openssl` and `python` by version string, which can
+  repeat SBOM findings and ignores backported fixes.
 
 Grype's SBOM-only SARIF can contain nonempty `locations` arrays whose
 `physicalLocation.artifactLocation.uri` is empty. Code Scanning ingestion
