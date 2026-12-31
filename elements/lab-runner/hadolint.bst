@@ -10,17 +10,17 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-releases depName=hadolint/hadolint
-  hadolint_version: v2.17.0
+  hadolint_version: v2.20.0
 
 sources:
 - kind: remote
   (?):
   - arch == "x86_64":
       url: "https://github.com/hadolint/hadolint/releases/download/%{hadolint_version}/hadolint-linux-x86_64"
-      ref: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+      ref: dd80566ef40c34262073b2a01cef83e1d7c7aabafcc389723cc8e2d8a1688c3a
   - arch == "aarch64":
       url: "https://github.com/hadolint/hadolint/releases/download/%{hadolint_version}/hadolint-linux-arm64"
-      ref: 10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf
+      ref: 9c0791d5c7321fcfdf12ff0371bbda9ae21af41e64abd2b9fda2a2cc43b421f6
   filename: hadolint
 
 config:
