@@ -324,8 +324,8 @@ compiled from scratch in every run. Measured (runs 37962030576, 37401968758, 372
 |---|---|---|---|
 | `node/node.bst` | `node` (measured on retired `review-runtime`) | 97-127 min | 86 min |
 
-`build.yml` never cancels a run: cancelling on each push used to kill the ~2h
-`node.bst` leg before it finished. `printing-base.yml` cancels only on non-main
+`build.yml` never cancels a running build (it would kill the ~2h `node.bst` leg).
+GitHub still drops *pending* runs, so `matrix` checks each commit since the last successful run. `printing-base.yml` cancels only on non-main
 refs (`ci.yml` cancels superseded PRs; `oci-images.yml` inherits the caller).
 
 **Opt-in artifact push.** `.github/actions/bst-cache-config` (a port of
