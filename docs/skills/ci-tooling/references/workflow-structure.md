@@ -26,7 +26,7 @@ Supporting workflows, none of which touch publication:
 | File | Trigger | Purpose |
 |---|---|---|
 | `scorecard.yml` | weekly, push to `main`, branch-protection changes | OpenSSF Scorecard into code scanning |
-| `vulnerability-scan.yml` | weekly, dispatch | Grype over the **published SPDX SBOM**, not the rootfs (`max-parallel: 4`) |
+| `vulnerability-scan.yml` | weekly, dispatch | Grype over the **published SPDX SBOM**, then over the image for Go programs (`max-parallel: 4`) |
 | `ghcr-cleanup.yml` | weekly, dispatch | prunes untagged manifests for this repo's packages only, keeps the newest 5 tagged `printing-base-devel` bundles per arch, deletes `printing-runtime-layer` run-/test- tags older than 14 days (key tags are kept), and removes bare `:latest` tags (dry-run on schedule; real delete only via `workflow_dispatch` with `dry_run` unchecked) |
 | `ci-alert.yml` | completed `Build images`, `Printing base bundle`, `Printing runtime layer`, `Vulnerability Scan`, `GHCR cleanup`, `Auto-update FSDK`, or `Verify brew nspawn image` push or schedule run on `main` | on failure reopens that workflow's CI alert issue listing `failure`/`cancelled`/`timed_out` jobs (excluding `skipped` jobs); ignores runs cancelled before any job started; on success closes the same issue (only if the green run is current `main` HEAD) with a link to the run |
 | `auto-update-fsdk.yml` | nightly, dispatch | FSDK bump branch + PR + verification dispatch (pushes via `scripts/git-push-token.sh`) |
@@ -320,12 +320,13 @@ script it runs). `refresh-bst-refs.yml` is the reference, and
 
 ### Scanning a distroless image
 
-Do not add a rootfs vulnerability scanner. There is no RPM or dpkg database in
-these images, so Grype/Trivy against the image ref report one package or none
-(docs/skills/signing-and-sbom.md). `vulnerability-scan.yml` instead resolves
+Do not replace the SBOM scan with a rootfs scan. There is no RPM or dpkg
+database in these images, so Grype/Trivy against the image ref see no system
+packages (docs/skills/signing-and-sbom.md). `vulnerability-scan.yml` resolves
 the manifest-list digest with `skopeo`, finds the SPDX referrer that the
 publish pipeline attached with `oras discover --format json` (`.referrers[]`,
-not `.manifests[]`), pulls it, and scans that. It reports; it never gates — a
+not `.manifests[]`), pulls it, and scans that. It then scans the image too, for
+the Go modules inside prebuilt programs, which the SBOM lacks. Both report; it never gates — a
 CVE in an FSDK component is fixed by bumping FSDK, not by failing this repo.
 
 ### In-manifest but not yet published
