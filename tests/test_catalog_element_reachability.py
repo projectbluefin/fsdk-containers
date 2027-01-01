@@ -211,6 +211,27 @@ class ElementReachabilityTests(unittest.TestCase):
             "the line before it (docs/skills/track-upstream-versions.md)",
         )
 
+    def test_two_part_versions_do_not_use_the_semver_default(self):
+        config = json.loads((ROOT / "renovate.json").read_text())
+        annotation = re.compile(
+            config["customManagers"][0]["matchStrings"][0].replace("(?<", "(?P<")
+        )
+        skipped = [
+            f"{element}: {match['depName']} {match['currentValue']}"
+            for element in sorted(self.reachable)
+            for match in annotation.finditer(
+                (ELEMENTS / element).read_text(encoding="utf-8")
+            )
+            if match["versioning"] is None
+            and re.fullmatch(r"v?\d+\.\d+", match["currentValue"])
+        ]
+        self.assertEqual(
+            skipped,
+            [],
+            "Renovate's default versioning is semver, which needs three parts: "
+            "it silently skips these pins. Add 'versioning=loose'",
+        )
+
     def test_untracked_version_variable_detector_handles_edge_cases(self):
         config = json.loads((ROOT / "renovate.json").read_text())
         annotation = re.compile(

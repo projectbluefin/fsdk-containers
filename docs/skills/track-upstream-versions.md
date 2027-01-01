@@ -191,6 +191,9 @@ scope `extractVersion` to the active major line (for example
 `extractVersion=^v(?<version>18\.[0-9]+)/?$`) and quote two-part versions in YAML so
 values like `"18.10"` are not parsed as floats.
 
+A two-part version such as `"16.0"` is not valid semver, which is the default here, so
+Renovate skips the pin without an error. Add `versioning=loose` to its annotation.
+
 Do not repeat the version or sha256 in a comment (a spike header, a "pinned at"
 note). The bump pipeline above rewrites only the annotated value and the `ref:`; a
 copied version in prose goes stale on the next bump. Point at the variable instead.
