@@ -16,10 +16,10 @@ description: |
 sources:
 - kind: tar
   url: github:nfs-ganesha/nfs-ganesha/archive/refs/tags/V%{ganesha_version}.tar.gz
-  ref: 9469f799a535f846435abadce929f7f1073f0f98e37863fe52eb2fec77805c11
+  ref: 056bf415555ae2e5dce665640cb498ab2a07ebbe424d76614d2d4d5471598f3b
 - kind: tar
   url: github:nfs-ganesha/ntirpc/archive/refs/tags/v%{ntirpc_version}.tar.gz
-  ref: 60f1101e9241660e27da71342b8e2b8c07912b9c67b278bcce084adf363d19dc
+  ref: 9f95a55f13e73f7282f1a1758793181c69537344fcc9e37e41afde0230b47b1b
   directory: src/libntirpc
 - kind: tar
   url: github:biaks/prometheus-cpp-lite/archive/%{prometheus_cpp_lite_commit}.tar.gz
@@ -48,10 +48,10 @@ depends:
 
 variables:
   strip-binaries: ""
-  # renovate: datasource=github-tags depName=nfs-ganesha/nfs-ganesha extractVersion=^V(?<version>.+)$
-  ganesha_version: "15.12"
-  # renovate: datasource=github-tags depName=nfs-ganesha/ntirpc extractVersion=^v(?<version>.+)$
-  ntirpc_version: "15.11"
+  # renovate: datasource=github-tags depName=nfs-ganesha/nfs-ganesha versioning=loose extractVersion=^V(?<version>[0-9]+\.[0-9]+)$
+  ganesha_version: "16.0"
+  # renovate: datasource=github-tags depName=nfs-ganesha/ntirpc versioning=loose extractVersion=^v(?<version>[0-9]+\.[0-9]+)$
+  ntirpc_version: "16.0"
   prometheus_cpp_lite_commit: "48d09c45ee6deb90e02579b03037740e1c01fd27"
   hardening-flags: ""
   (?):
