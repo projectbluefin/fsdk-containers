@@ -1,7 +1,7 @@
 ---
 name: go-module-source
-version: "1.2"
-last_updated: 2026-10-16
+version: "1.3"
+last_updated: 2026-12-31
 id: go-module-source
 one_line_purpose: Build Go projects from source with the go_module plugin — vendored deps, no network at build time.
 entry_point: docs/skills/go-module-source.md
@@ -216,6 +216,12 @@ ship disabled dependencies or placeholder refs. A hand-written ref looks like:
   `<tag>-0-g<sha40>`.
 - **Defunct vanity domain** (e.g. `stathat.com/c/consistent`): `?go-get=1`
   no longer resolves. Map to the historical GitHub repo, same hand-fill.
+- **Dotted prereleases** (e.g. `go.yaml.in/yaml/v4 v4.0.0-rc.3`):
+  version 2.3.1 accepts a letters-only prerelease suffix. Use a pinned source
+  archive as in `elements/lab-runner/actionlint.bst`. On an actionlint update,
+  check the YAML version in `vendor/modules.txt` separately since tracking
+  the Go modules does not refresh the archive.
+
 - **`+incompatible` pseudo-versions** (e.g. `github.com/mistifyio/go-zfs
   v2.1.2-0.20190413222219-f784269be439+incompatible`): the plugin's
   `PSEUDO_VERSION_REGEX` does not allow a `+incompatible` suffix, so
