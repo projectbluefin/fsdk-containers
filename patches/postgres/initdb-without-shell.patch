@@ -1,0 +1,344 @@
+diff --git a/src/backend/commands/collationcmds.c b/src/backend/commands/collationcmds.c
+index 8acbfbb..f5639d1 100644
+--- a/src/backend/commands/collationcmds.c
++++ b/src/backend/commands/collationcmds.c
+@@ -866,13 +866,15 @@ pg_import_system_collations(PG_FUNCTION_ARGS)
+ 		naliases = 0;
+ 
+ 		locale_a_handle = OpenPipeStream("locale -a", "r");
+-		if (locale_a_handle == NULL)
++		/* ENOENT: no /bin/sh; treat like a missing "locale" command, below */
++		if (locale_a_handle == NULL && errno != ENOENT)
+ 			ereport(ERROR,
+ 					(errcode_for_file_access(),
+ 					 errmsg("could not execute command \"%s\": %m",
+ 							"locale -a")));
+ 
+-		while (fgets(localebuf, sizeof(localebuf), locale_a_handle))
++		while (locale_a_handle != NULL &&
++			   fgets(localebuf, sizeof(localebuf), locale_a_handle))
+ 		{
+ 			size_t		len;
+ 			int			enc;
+@@ -922,7 +924,8 @@ pg_import_system_collations(PG_FUNCTION_ARGS)
+ 		 * unusual but can happen on minimalized Linux distributions, for
+ 		 * example.)  We will warn below if no locales could be found.
+ 		 */
+-		ClosePipeStream(locale_a_handle);
++		if (locale_a_handle != NULL)
++			ClosePipeStream(locale_a_handle);
+ 
+ 		/*
+ 		 * Before processing the aliases, sort them by locale name.  The point
+diff --git a/src/bin/initdb/initdb.c b/src/bin/initdb/initdb.c
+index f1a6db1..fe22ea1 100644
+--- a/src/bin/initdb/initdb.c
++++ b/src/bin/initdb/initdb.c
+@@ -748,7 +748,7 @@ popen_check(const char *command, const char *mode)
+ 
+ 	fflush(NULL);
+ 	errno = 0;
+-	cmdfd = popen(command, mode);
++	cmdfd = popen_direct(command, mode);
+ 	if (cmdfd == NULL)
+ 		pg_log_error("could not execute command \"%s\": %m", command);
+ 	return cmdfd;
+@@ -1252,7 +1252,7 @@ test_specific_config_settings(int test_conns, int test_av_slots, int test_buffs)
+ 					  DEVNULL, DEVNULL);
+ 
+ 	fflush(NULL);
+-	status = system(cmd.data);
++	status = system_direct(cmd.data);
+ 
+ 	termPQExpBuffer(&cmd);
+ 
+diff --git a/src/common/exec.c b/src/common/exec.c
+index 8b690a1..647a38d 100644
+--- a/src/common/exec.c
++++ b/src/common/exec.c
+@@ -29,6 +29,7 @@
+ #include "postgres_fe.h"
+ #endif
+ 
++#include <fcntl.h>
+ #include <signal.h>
+ #include <sys/stat.h>
+ #include <sys/wait.h>
+@@ -343,6 +344,239 @@ find_other_exec(const char *argv0, const char *target,
+ }
+ 
+ 
++/*
++ * Shell-free popen()/system() for images that ship no /bin/sh.
++ *
++ * initdb only ever runs simple commands: words, quotes, "<", ">" and a
++ * trailing "2>&1".  Those are parsed here and executed directly.  Anything
++ * else (expansions, pipelines, ...) falls back to the libc function.  Shell
++ * builtins such as "exit" are not recognized; no caller uses them.
++ */
++typedef struct DirectCommand
++{
++	char	  **argv;			/* NULL-terminated */
++	char	   *words;			/* storage for all words */
++	const char *in;				/* "<" target, or NULL */
++	const char *out;			/* ">" target, or NULL */
++	bool		err_to_out;		/* "2>&1" seen */
++} DirectCommand;
++
++/* The one direct pipe open at a time; a second one falls back to popen(). */
++static FILE *direct_stream = NULL;
++static pid_t direct_pid;
++
++static void
++free_direct_command(DirectCommand *dc)
++{
++	free(dc->argv);
++	free(dc->words);
++}
++
++/* Returns false if the command needs a real shell (or on out of memory). */
++static bool
++parse_direct_command(const char *p, DirectCommand *dc)
++{
++	int			argc = 0;
++	char	   *w;
++
++	memset(dc, 0, sizeof(*dc));
++	dc->argv = calloc(strlen(p) + 2, sizeof(char *));
++	dc->words = w = malloc(strlen(p) + 2);
++	if (dc->argv == NULL || dc->words == NULL)
++		goto fail;
++
++	for (;;)
++	{
++		char		redirect = '\0';
++		char	   *word = w;
++		bool		have_word = false;
++
++		p += strspn(p, " \t");
++		if (*p == '\0')
++			break;
++
++		if (strncmp(p, "2>&1", 4) == 0 && strchr(" \t", p[4]) != NULL)
++		{
++			/* order matters to a shell: only support it after ">" */
++			if (dc->out == NULL)
++				goto fail;
++			dc->err_to_out = true;
++			p += 4;
++			continue;
++		}
++
++		if (*p == '<' || *p == '>')
++		{
++			redirect = *p++;
++			p += strspn(p, " \t");
++		}
++
++		while (*p != '\0' && strchr(" \t<>", *p) == NULL)
++		{
++			have_word = true;
++			if (*p == '\'' || *p == '"')
++			{
++				char		quote = *p++;
++
++				while (*p != quote)
++				{
++					if (*p == '\0' ||
++						(quote == '"' && strchr("$`\\", *p) != NULL))
++						goto fail;
++					*w++ = *p++;
++				}
++				p++;
++			}
++			else if (strchr("$`\\;&|()*?[]{}#~!\n", *p) != NULL ||
++					 (*p == '=' && argc == 0))
++				goto fail;
++			else
++				*w++ = *p++;
++		}
++		/* no word, or something like "3>file" */
++		if (!have_word || *p == '<' || *p == '>')
++			goto fail;
++		*w++ = '\0';
++
++		if (redirect == '<')
++			dc->in = word;
++		else if (redirect == '>')
++		{
++			if (dc->out != NULL)
++				goto fail;
++			dc->out = word;
++		}
++		else
++			dc->argv[argc++] = word;
++	}
++
++	if (argc > 0)
++		return true;
++
++fail:
++	free_direct_command(dc);
++	return false;
++}
++
++/* Child side: open a redirection target as the given descriptor. */
++static void
++direct_redirect(const char *path, int flags, int target)
++{
++	int			fd = open(path, flags, 0666);
++
++	if (fd < 0)
++	{
++		fprintf(stderr, "%s: %s\n", path, strerror(errno));
++		_exit(1);
++	}
++	if (fd != target)
++	{
++		dup2(fd, target);
++		close(fd);
++	}
++}
++
++/* Fork and exec; pipe_fd (if not -1) becomes the child's pipe_target. */
++static pid_t
++start_direct_command(DirectCommand *dc, int pipe_fd, int pipe_target)
++{
++	pid_t		pid = fork();
++
++	if (pid != 0)
++		return pid;
++
++	if (pipe_fd == pipe_target)
++		fcntl(pipe_fd, F_SETFD, 0);
++	else if (pipe_fd >= 0)
++		dup2(pipe_fd, pipe_target);
++	if (dc->in)
++		direct_redirect(dc->in, O_RDONLY, STDIN_FILENO);
++	if (dc->out)
++		direct_redirect(dc->out, O_WRONLY | O_CREAT | O_TRUNC, STDOUT_FILENO);
++	if (dc->err_to_out)
++		dup2(STDOUT_FILENO, STDERR_FILENO);
++
++	execvp(dc->argv[0], dc->argv);
++	fprintf(stderr, "%s: %s\n", dc->argv[0], strerror(errno));
++	_exit(errno == ENOENT ? 127 : 126);
++}
++
++static int
++wait_direct_command(pid_t pid)
++{
++	int			status;
++
++	while (waitpid(pid, &status, 0) < 0)
++	{
++		if (errno != EINTR)
++			return -1;
++	}
++	return status;
++}
++
++/* system() without a shell.  Caller must have done fflush(NULL). */
++int
++system_direct(const char *command)
++{
++	DirectCommand dc;
++	pid_t		pid;
++
++	if (!parse_direct_command(command, &dc))
++		return system(command);
++	pid = start_direct_command(&dc, -1, -1);
++	free_direct_command(&dc);
++	return pid < 0 ? -1 : wait_direct_command(pid);
++}
++
++/*
++ * popen() without a shell.  Caller must have done fflush(NULL), and must
++ * close the stream with pclose_check().
++ */
++FILE *
++popen_direct(const char *command, const char *mode)
++{
++	DirectCommand dc;
++	bool		reading = (mode[0] == 'r');
++	int			fds[2];
++	int			ours;
++	int			theirs;
++	int			save_errno;
++
++	if (direct_stream != NULL || !parse_direct_command(command, &dc))
++		return popen(command, mode);
++
++	if (pipe(fds) < 0)
++	{
++		save_errno = errno;
++		free_direct_command(&dc);
++		errno = save_errno;
++		return NULL;
++	}
++	ours = reading ? fds[0] : fds[1];
++	theirs = reading ? fds[1] : fds[0];
++	fcntl(ours, F_SETFD, FD_CLOEXEC);
++	fcntl(theirs, F_SETFD, FD_CLOEXEC);
++
++	direct_stream = fdopen(ours, mode);
++	direct_pid = -1;
++	if (direct_stream != NULL)
++		direct_pid = start_direct_command(&dc, theirs,
++										  reading ? STDOUT_FILENO : STDIN_FILENO);
++	save_errno = errno;
++	free_direct_command(&dc);
++	close(theirs);
++	if (direct_pid < 0)
++	{
++		if (direct_stream != NULL)
++			fclose(direct_stream);
++		else
++			close(ours);
++		direct_stream = NULL;
++	}
++	errno = save_errno;
++	return direct_stream;
++}
++
+ /*
+  * Execute a command in a pipe and read the first line from it. The returned
+  * string is palloc'd (malloc'd in frontend code), the caller is responsible
+@@ -357,7 +591,7 @@ pipe_read_line(char *cmd)
+ 	fflush(NULL);
+ 
+ 	errno = 0;
+-	if ((pipe_cmd = popen(cmd, "r")) == NULL)
++	if ((pipe_cmd = popen_direct(cmd, "r")) == NULL)
+ 	{
+ 		log_error(errcode(ERRCODE_SYSTEM_ERROR),
+ 				  _("could not execute command \"%s\": %m"), cmd);
+@@ -393,7 +627,14 @@ pclose_check(FILE *stream)
+ 	int			exitstatus;
+ 	char	   *reason;
+ 
+-	exitstatus = pclose(stream);
++	if (stream == direct_stream)
++	{
++		direct_stream = NULL;
++		fclose(stream);
++		exitstatus = wait_direct_command(direct_pid);
++	}
++	else
++		exitstatus = pclose(stream);
+ 
+ 	if (exitstatus == 0)
+ 		return 0;				/* all is well */
+diff --git a/src/include/port.h b/src/include/port.h
+index 0048ea3..9d98fcd 100644
+--- a/src/include/port.h
++++ b/src/include/port.h
+@@ -140,6 +140,8 @@ extern int	find_my_exec(const char *argv0, char *retpath);
+ extern int	find_other_exec(const char *argv0, const char *target,
+ 							const char *versionstr, char *retpath);
+ extern char *pipe_read_line(char *cmd);
++extern int	system_direct(const char *command);
++extern FILE *popen_direct(const char *command, const char *mode);
+ 
+ /* Doesn't belong here, but this is used with find_other_exec(), so... */
+ #define PG_BACKEND_VERSIONSTR "postgres (PostgreSQL) " PG_VERSION "\n"

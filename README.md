@@ -26,7 +26,7 @@ These containers are maintained for projectbluefin/fsdk usage for cluster ops, e
 | `ghcr.io/projectbluefin/node` | — | Distroless Node.js LTS built from source against FSDK openssl/zlib/icu. No npm, no shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
 | `ghcr.io/projectbluefin/nfs-ganesha` | — | Distroless NFS-Ganesha userspace NFSv4 server (FSAL VFS) built from source against FSDK liburcu/libcap/libacl/openssl. Runs as UID `0:0` because FSAL VFS opens exported files by handle (`open_by_handle_at(2)`, requiring `CAP_DAC_READ_SEARCH`) and switches thread credentials (`CAP_SETUID`, `CAP_SETGID`, plus `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_CHOWN` for client file access); pass `--cap-add=DAC_READ_SEARCH` on Podman/Docker (or grant that capability set in Kubernetes), and optionally `CAP_SYS_RESOURCE` for `PR_SET_IO_FLUSHER` if removing `Allow_Set_Io_Flusher_Fail = true`. The baked `/etc/ganesha/ganesha.conf` denies export access by default (`Access_Type = None`, `Squash = Root_Squash`) and is a starting point to override. No shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
 | `ghcr.io/projectbluefin/nginx` | — | Distroless nginx HTTP server and reverse proxy built from source against FSDK openssl/zlib/pcre2/libxcrypt. Listens on unprivileged port `8080`. No shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
-| `ghcr.io/projectbluefin/postgres` | — | Distroless PostgreSQL database server built from source against FSDK openssl/zlib/lz4/zstd/icu/libxml2. Runs as UID `65532:65532` with `PGDATA` at `/var/lib/postgresql/data`; `/var/lib/postgresql` is shipped writable (`0777`) with no pre-created `data/` directory so a volume mounted at `/var/lib/postgresql` or `/var/lib/postgresql/data` can hold a cluster owned by UID `65532` (mode `0700`). Prefer mounting at `/var/lib/postgresql`: a brand-new volume mounted directly at `data/` can start out root-owned, and must then be changed to UID `65532`, mode `0700`, before use. Initialize a new PostgreSQL 18 cluster out-of-band before first start (upstream `initdb` invokes `/bin/sh` via `popen`/`system`). No shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
+| `ghcr.io/projectbluefin/postgres` | — | Distroless PostgreSQL database server built from source against FSDK openssl/zlib/lz4/zstd/icu/libxml2. Runs as UID `65532:65532` with `PGDATA` at `/var/lib/postgresql/data`; `/var/lib/postgresql` is shipped writable (`0777`) with no pre-created `data/` directory so a volume mounted at `/var/lib/postgresql` or `/var/lib/postgresql/data` can hold a cluster owned by UID `65532` (mode `0700`). Prefer mounting at `/var/lib/postgresql`: a brand-new volume mounted directly at `data/` can start out root-owned, and must then be changed to UID `65532`, mode `0700`, before use. Create the database once, before first start, with the `initdb` in this image: see [PostgreSQL first start](#postgres-first-start). No shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
 | `ghcr.io/projectbluefin/valkey` | — | Distroless Valkey in-memory key-value store built from source with vendored jemalloc/libvalkey/lua. Listens on port `6379`. **Connections from other containers or hosts are refused (`DENIED`) until you set a password**: add `--requirepass <password>` after the image name, or mount your own `/etc/valkey/valkey.conf` (readable by UID `65532`) containing a `requirepass` line. Your file replaces the shipped one, so keep its `dir /data` line or snapshots fail and Valkey then rejects writes. No shell, no package manager. Multi-arch: linux/amd64, linux/arm64. |
 
 <a name="base-contract"></a> **¹ Base image contract:** The base image ships no
@@ -35,6 +35,26 @@ glibc/SELinux/p11-kit CLIs. `public-stacks/runtime-gnu` is composed in only so t
 ca-certificates and ldconfig integration scripts can run; the SLIM recipe
 (`include/slim.yml`) then removes the shell and every `usr/bin` entry it brought.
 An image that adds a shell on top of `base` must stage its own userland.
+
+### <a name="postgres-first-start"></a>PostgreSQL first start
+
+The server does not create its database by itself. Create it once in a volume
+(this asks for the new `postgres` superuser's password), then start the server:
+
+```
+podman volume create pgdata
+podman run --rm -it -v pgdata:/var/lib/postgresql --entrypoint /usr/bin/initdb \
+  ghcr.io/projectbluefin/postgres:26.08 -D /var/lib/postgresql/data \
+  -E UTF8 --locale=C.UTF-8 --username=postgres --auth=scram-sha-256 --pwprompt
+podman run -d --name postgres -v pgdata:/var/lib/postgresql \
+  ghcr.io/projectbluefin/postgres:26.08
+```
+
+As shipped by PostgreSQL, the new server accepts connections only from inside
+its own container. To allow others, set `listen_addresses` in `postgresql.conf`
+and add the clients to `pg_hba.conf`, both in the volume's `data/` directory.
+Commands that PostgreSQL runs through a shell (such as `archive_command`) and
+`pg_ctl start` still do not work in this image.
 
 ### Machine images (not distroless)
 

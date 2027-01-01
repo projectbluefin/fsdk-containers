@@ -27,7 +27,7 @@
     "node": ["elements/oci/node.bst", "elements/node/", "catalog/node.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "nfs-ganesha": ["elements/oci/nfs-ganesha.bst", "elements/nfs-ganesha/", "catalog/nfs-ganesha.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "nginx": ["elements/oci/nginx.bst", "elements/nginx/", "catalog/nginx.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
-    "postgres": ["elements/oci/postgres.bst", "elements/postgres/", "catalog/postgres.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
+    "postgres": ["elements/oci/postgres.bst", "elements/postgres/", "patches/postgres/", "catalog/postgres.yaml", "elements/oci/base.bst", "catalog/base.yaml"],
     "valkey": ["elements/oci/valkey.bst", "elements/valkey/", "catalog/valkey.yaml", "elements/oci/base.bst", "catalog/base.yaml"]
   },
 
