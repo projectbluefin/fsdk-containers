@@ -29,7 +29,7 @@ description: Build valkey (Redis fork) from source for the distroless valkey ser
 sources:
 - kind: tar
   url: https://github.com/valkey-io/valkey/archive/refs/tags/%{valkey_version}.tar.gz
-  ref: 184e34ed2d9b51879b682b5b15205e2b9d677c60280e3cb453be8f520d04e293
+  ref: 5cf90c3d46a482aaa9e4b73fdd56ed08efde5a84f79ade9ce6f40f019fc8b66b
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
@@ -48,7 +48,7 @@ build-depends:
 variables:
   strip-binaries: ""
   # renovate: datasource=github-tags depName=valkey-io/valkey
-  valkey_version: 9.1.3
+  valkey_version: 9.1.5
   hardening-flags: ""
   (?):
   - arch == "x86_64":
