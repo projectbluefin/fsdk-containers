@@ -155,7 +155,8 @@ Every image self-declares its base via `io.projectbluefin.fsdk.version` and
 ## Build locally
 
 Requires `podman` and [`just`](https://github.com/casey/just). BuildStream runs
-inside the FSDK `bst2` container -- nothing to install.
+inside the FSDK `bst2` container. For `just build` and `just verify`, use
+Python 3.12 or newer and [install the pinned dependencies](AGENTS.md#build--test-commands-verified).
 
     just validate        # resolve the element graph
     just build           # build + load ghcr.io/projectbluefin/base:build

@@ -45,10 +45,13 @@ Only load the docs relevant to your task.
 ## Build / test commands (verified)
 
 BuildStream runs inside the FSDK `bst2` container via the `just bst` wrapper —
-nothing to install but `podman` + [`just`](https://github.com/casey/just).
-`just build` / `just verify` additionally read the image catalog via Python:
-`pyyaml` + `jsonschema` must be importable by `python3`. Install the pinned
-set the workflows use, not a floating one, so a local run cannot skew from CI:
+so you only need `podman` and [`just`](https://github.com/casey/just) to run BuildStream.
+
+For `just build` and `just verify`, check that `python3 --version` reports
+Python 3.12 or newer before installing the pinned dependencies below.
+The pinned `rpds-py` requires at least Python 3.12. The same `python3` must
+be able to import `pyyaml` and `jsonschema` to read the image catalog.
+Install the same versions as CI:
 
 ```
 python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt
