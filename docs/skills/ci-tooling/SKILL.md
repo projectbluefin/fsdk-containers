@@ -201,15 +201,10 @@ alone cannot identify or verify the exact archive artifact.
 
 ### Regenerating `.github/requirements` hashes
 
-On pull requests and merge groups, required `Build images / validate` installs
-each `.github/requirements/*.txt` into a fresh target to expose stale hashes.
-When a pin in `verify.txt` changes, check the release's `Requires-Python`
-metadata on PyPI, including for transitive dependencies. For example, the
-`rpds-py` pin requires Python 3.12 or newer. If the minimum changes, update
-the local setup instructions in `AGENTS.md`, `README.md`, `CONTRIBUTING.md`
-and `docs/SKILL.md`. A successful CI install only checks the runner's Python.
-
-Other jobs install `.github/requirements/verify.txt` as follows:
+On PRs and merge groups, `Build images / validate` checks each requirements file
+in a fresh target for stale hashes. For every `verify.txt` pin change, check PyPI
+`Requires-Python` even for transitive dependencies (`rpds-py` needs Python 3.12+).
+If the minimum changes, update `AGENTS.md`, `README.md`, `CONTRIBUTING.md` and `docs/SKILL.md`.
 
 ```yaml
 run: python3 -m pip install --user --require-hashes --only-binary=:all: -r .github/requirements/verify.txt
