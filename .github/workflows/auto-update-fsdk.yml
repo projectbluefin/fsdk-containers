@@ -115,9 +115,37 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ needs.track.outputs.ref }}
         run: |
           set -euo pipefail
           BRANCH="auto/update-fsdk"
+
+          # Trigger the multi-arch build workflow on the PR branch.
+          dispatch_build() {
+            echo "==> Sending repository dispatch to test the new FSDK point release..."
+            gh api "repos/${REPOSITORY}/dispatches" \
+              -f event_type="fsdk-updated" \
+              -F "client_payload[ref]=refs/heads/$BRANCH"
+          }
+
+          # An open PR that already carries this ref is left alone. Pushing the
+          # same bump again every night would restart every image build, move
+          # the head away from finished reviews, and drop commits added to it.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
+          if [[ -n "$EXISTING_PR" ]]; then
+            OPEN_REF="$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/${REPOSITORY}/contents/elements/freedesktop-sdk.bst?ref=${BRANCH}" \
+              | sed -n 's/^  ref: //p')" || OPEN_REF=""
+            if [[ "$OPEN_REF" == "$REF" ]]; then
+              echo "==> PR #$EXISTING_PR already carries ${REF}; nothing to push."
+              # The dispatch comes last, so it can fail after the PR is open.
+              # A re-run or a manual run sends it again; the nightly does not.
+              if [[ "$GITHUB_EVENT_NAME" != "schedule" || "$GITHUB_RUN_ATTEMPT" != "1" ]]; then
+                dispatch_build
+              fi
+              exit 0
+            fi
+          fi
           
           # Configure Git
           git config user.name "github-actions[bot]"
@@ -135,7 +163,6 @@ jobs:
           scripts/git-push-token.sh "${REPOSITORY}" "${BRANCH}" --force
           
           # Create pull request if it doesn't already exist
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
           if [[ -z "$EXISTING_PR" ]]; then
             PR_URL=$(gh pr create \
               --base main \
@@ -147,8 +174,4 @@ jobs:
             echo "==> PR already exists: #$EXISTING_PR"
           fi
           
-          # Send a repository dispatch to trigger the multi-arch build workflow on the PR branch
-          echo "==> Sending repository dispatch to test the new FSDK point release..."
-          gh api "repos/${REPOSITORY}/dispatches" \
-            -f event_type="fsdk-updated" \
-            -F "client_payload[ref]=refs/heads/$BRANCH"
+          dispatch_build
