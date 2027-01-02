@@ -16,6 +16,8 @@ Thanks for helping bring distroless patterns to freedesktop-sdk containers.
 
 - `podman` (rootless works)
 - [`just`](https://github.com/casey/just)
+- Python 3.12 or newer and the [pinned dependencies](AGENTS.md#build--test-commands-verified)
+  for `just build` and `just verify`
 
 BuildStream itself runs inside the FSDK `bst2` container via `just bst` — you do
 not install BuildStream locally.

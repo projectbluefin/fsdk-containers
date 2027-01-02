@@ -61,8 +61,8 @@ agent's session folder.
 ## Standing facts
 
 - BuildStream runs in the FSDK `bst2` container via `just bst`. Nothing to install
-  but `podman` + `just`; `just build`/`just verify` also need `pyyaml` +
-  `jsonschema` importable by `python3` for the image catalog.
+  but `podman` + `just` for BuildStream itself. For `just build` and `just verify`,
+  use Python 3.12 or newer with the [pinned dependencies](../AGENTS.md#build--test-commands-verified).
 - BuildStream runs inside the container wrapper locally and natively per-arch in CI.
 - Compose from FSDK `components/*`, never `platform.bst`.
 - Slim by default; keep tzdata + common charsets + CA certs.
