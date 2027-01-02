@@ -102,6 +102,14 @@ gh attestation verify oci://ghcr.io/projectbluefin/base:26.08 \
 
 When modifying `.github/workflows/oci-images.yml` or writing new publish jobs, maintain these strict standards:
 
+### Cosign version
+
+Every `sigstore/cosign-installer` step, in workflows and composite actions,
+sets `cosign-release`. Without it the installer picks its own default, which
+can lag behind Cosign releases that fix security flaws. To move to a newer
+release, change every step and `EXPECTED` in
+`tests/test_catalog_cosign_version.py` together.
+
 ### 1. Workflow Permissions
 The job performing the signing must explicitly request:
 ```yaml
