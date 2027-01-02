@@ -115,9 +115,24 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ needs.track.outputs.ref }}
         run: |
           set -euo pipefail
           BRANCH="auto/update-fsdk"
+
+          # An open PR that already carries this ref is left alone. Pushing the
+          # same bump again every night would restart every image build, move
+          # the head away from finished reviews, and drop commits added to it.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
+          if [[ -n "$EXISTING_PR" ]]; then
+            OPEN_REF="$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/${REPOSITORY}/contents/elements/freedesktop-sdk.bst?ref=${BRANCH}" \
+              | sed -n 's/^  ref: //p')" || OPEN_REF=""
+            if [[ "$OPEN_REF" == "$REF" ]]; then
+              echo "==> PR #$EXISTING_PR already carries ${REF}; nothing to push."
+              exit 0
+            fi
+          fi
           
           # Configure Git
           git config user.name "github-actions[bot]"
@@ -135,7 +150,6 @@ jobs:
           scripts/git-push-token.sh "${REPOSITORY}" "${BRANCH}" --force
           
           # Create pull request if it doesn't already exist
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
           if [[ -z "$EXISTING_PR" ]]; then
             PR_URL=$(gh pr create \
               --base main \

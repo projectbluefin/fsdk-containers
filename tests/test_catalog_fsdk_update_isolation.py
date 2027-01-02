@@ -59,7 +59,7 @@ class JobIsolation(unittest.TestCase):
         )
 
 
-class RefHandoff(unittest.TestCase):
+class WorkflowShell(unittest.TestCase):
     """Run the workflow's own shell against a throwaway copy of the junction."""
 
     def setUp(self):
@@ -97,6 +97,8 @@ class RefHandoff(unittest.TestCase):
             for line in self.original.splitlines(keepends=True)
         )
 
+
+class RefHandoff(WorkflowShell):
     def test_track_reports_no_change(self):
         result = self.run_step("track", "Check for updates")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -141,6 +143,80 @@ class RefHandoff(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("not a freedesktop-sdk ref", result.stderr)
                 self.assertEqual(self.junction.read_text(), self.original)
+
+
+GH_STUB = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${STUB_LOG}"
+case "$*" in
+  "pr list "*) printf '%s\\n' "${FAKE_PR}" ;;
+  *"/contents/"*) [[ -n "${FAKE_OPEN_REF}" ]] || exit 1
+                  printf 'sources:\\n  ref: %s\\n' "${FAKE_OPEN_REF}" ;;
+esac
+"""
+PUSH_STUB = """#!/usr/bin/env bash
+printf 'push %s\\n' "$*" >> "${STUB_LOG}"
+"""
+
+
+class OpenBumpPullRequest(WorkflowShell):
+    """The nightly run must not push the same bump over an open PR."""
+
+    OLD_REF = "freedesktop-sdk-99.08.0-0-g" + "c" * 40
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.repo.parent / "calls"
+        bin_dir = self.repo.parent / "bin"
+        bin_dir.mkdir()
+        (self.repo / "scripts").mkdir()
+        for path, body in (
+            (bin_dir / "gh", GH_STUB),
+            (self.repo / "scripts" / "git-push-token.sh", PUSH_STUB),
+        ):
+            path.write_text(body)
+            path.chmod(0o755)
+        self.path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+        self.junction.write_text(self.bumped())
+
+    def publish(self, pr="", open_ref=""):
+        self.log.write_text("")
+        result = self.run_step(
+            "push", "Create PR and Trigger Dispatch",
+            PATH=self.path, STUB_LOG=str(self.log), FAKE_PR=pr,
+            FAKE_OPEN_REF=open_ref, GH_TOKEN="unused",
+            REPOSITORY="example/repo", REF=NEW_REF,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        return {
+            "push": "push example/repo auto/update-fsdk --force" in calls,
+            "create": "pr create " in calls,
+            "dispatch": "repos/example/repo/dispatches" in calls,
+        }
+
+    def test_the_same_ref_is_not_pushed_again(self):
+        self.assertEqual(
+            self.publish(pr="12", open_ref=NEW_REF),
+            {"push": False, "create": False, "dispatch": False},
+        )
+
+    def test_a_newer_ref_replaces_the_one_in_the_open_pr(self):
+        self.assertEqual(
+            self.publish(pr="12", open_ref=self.OLD_REF),
+            {"push": True, "create": False, "dispatch": True},
+        )
+
+    def test_an_unreadable_branch_is_pushed(self):
+        self.assertEqual(
+            self.publish(pr="12"),
+            {"push": True, "create": False, "dispatch": True},
+        )
+
+    def test_a_leftover_branch_without_a_pr_is_pushed(self):
+        self.assertEqual(
+            self.publish(open_ref=NEW_REF),
+            {"push": True, "create": True, "dispatch": True},
+        )
 
 
 if __name__ == "__main__":
