@@ -151,6 +151,7 @@ case "$*" in
   "pr list "*) printf '%s\\n' "${FAKE_PR}" ;;
   *"/contents/"*) [[ -n "${FAKE_OPEN_REF}" ]] || exit 1
                   printf 'sources:\\n  ref: %s\\n' "${FAKE_OPEN_REF}" ;;
+  *"/dispatches "*) exit "${FAKE_DISPATCH_STATUS}" ;;
 esac
 """
 PUSH_STUB = """#!/usr/bin/env bash
@@ -178,15 +179,18 @@ class OpenBumpPullRequest(WorkflowShell):
         self.path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
         self.junction.write_text(self.bumped())
 
-    def publish(self, pr="", open_ref=""):
+    def publish(self, pr="", open_ref="", event="schedule", attempt="1",
+                dispatch_status=0):
         self.log.write_text("")
         result = self.run_step(
             "push", "Create PR and Trigger Dispatch",
             PATH=self.path, STUB_LOG=str(self.log), FAKE_PR=pr,
             FAKE_OPEN_REF=open_ref, GH_TOKEN="unused",
             REPOSITORY="example/repo", REF=NEW_REF,
+            GITHUB_EVENT_NAME=event, GITHUB_RUN_ATTEMPT=attempt,
+            FAKE_DISPATCH_STATUS=str(dispatch_status),
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, dispatch_status, result.stderr)
         calls = self.log.read_text()
         return {
             "push": "push example/repo auto/update-fsdk --force" in calls,
@@ -199,6 +203,19 @@ class OpenBumpPullRequest(WorkflowShell):
             self.publish(pr="12", open_ref=NEW_REF),
             {"push": False, "create": False, "dispatch": False},
         )
+
+    def test_a_failed_dispatch_is_sent_again_without_a_push(self):
+        self.assertEqual(
+            self.publish(dispatch_status=1),
+            {"push": True, "create": True, "dispatch": True},
+        )
+        for event, attempt in (("schedule", "2"), ("workflow_dispatch", "1")):
+            with self.subTest(event=event, attempt=attempt):
+                self.assertEqual(
+                    self.publish(pr="12", open_ref=NEW_REF,
+                                 event=event, attempt=attempt),
+                    {"push": False, "create": False, "dispatch": True},
+                )
 
     def test_a_newer_ref_replaces_the_one_in_the_open_pr(self):
         self.assertEqual(
