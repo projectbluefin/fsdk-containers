@@ -106,9 +106,10 @@ When modifying `.github/workflows/oci-images.yml` or writing new publish jobs, m
 
 Every `sigstore/cosign-installer` step, in workflows and composite actions,
 sets `cosign-release`. Without it the installer picks its own default, which
-can lag behind Cosign releases that fix security flaws. To move to a newer
-release, change every step and `EXPECTED` in
-`tests/test_catalog_cosign_version.py` together.
+can lag behind Cosign releases that fix security flaws. Renovate proposes newer
+releases. `tests/test_catalog_cosign_version.py` accepts any exact `vX.Y.Z` at
+or above its `MINIMUM`, and steps may differ while updates are in flight. Raise
+`MINIMUM` when an older release must no longer be used.
 
 ### 1. Workflow Permissions
 The job performing the signing must explicitly request:

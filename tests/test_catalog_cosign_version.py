@@ -1,15 +1,19 @@
-"""Pin that every Cosign install step names the same explicit release.
+"""Check that every Cosign install step names an explicit, recent release.
 
 Without `cosign-release`, cosign-installer installs its own default, which
 lags behind Cosign releases and can carry published security flaws.
+
+Steps may name different releases: Renovate updates them on separate branches,
+so each one only has to be an exact version no older than MINIMUM.
 """
 from pathlib import Path
+import re
 import unittest
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = "v3.1.7"
+MINIMUM = (3, 1, 7)
 
 
 def _install_steps():
@@ -37,7 +41,11 @@ class CosignVersionTests(unittest.TestCase):
             "no cosign-installer step found in the composite actions")
         for name, step in steps:
             with self.subTest(file=name, step=step.get("name")):
-                self.assertEqual(step.get("with", {}).get("cosign-release"), EXPECTED)
+                release = str(step.get("with", {}).get("cosign-release"))
+                match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", release)
+                self.assertIsNotNone(
+                    match, f"cosign-release must be an exact vX.Y.Z, got {release}")
+                self.assertGreaterEqual(tuple(map(int, match.groups())), MINIMUM)
 
 
 if __name__ == "__main__":
