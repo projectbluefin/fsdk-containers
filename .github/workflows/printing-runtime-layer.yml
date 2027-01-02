@@ -74,11 +74,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
 
       - name: Install Cosign (retry)
         if: steps.cosign.outcome != 'success'
         timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
       - uses: ./.github/actions/apt-update
       - name: Install host requirements
         run: sudo apt-get install -y --no-install-recommends fuse3 podman skopeo
@@ -189,11 +193,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
 
       - name: Install Cosign (retry)
         if: steps.cosign.outcome != 'success'
         timeout-minutes: 3
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
 
       - name: Log in to ghcr
         uses: ./.github/actions/ghcr-login
